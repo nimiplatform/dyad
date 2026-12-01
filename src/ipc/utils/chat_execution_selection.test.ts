@@ -1,34 +1,33 @@
-import { expect, it, vi } from "vitest";
-vi.mock("@/main/settings", () => ({ readSettings: vi.fn() }));
-vi.mock("./findLanguageModel", () => ({
-  findLanguageModel: async () => undefined,
-}));
-import type { UserSettings } from "@/lib/schemas";
+import { expect, it } from "vitest";
 import { initialChatExecution } from "./chat_execution_selection";
+import { assistantAttribution } from "@/shared/execution_backend";
 
-it("does not pin initial created/imported chats to a disabled remembered Claude model", async () => {
-  const settings = {
-    selectedModel: { provider: "claude-code", name: "sonnet" },
-    enableClaudeCodeSubscription: false,
-    recentModels: [{ provider: "openai", name: "gpt-5" }],
-  } as UserSettings;
-  expect(await initialChatExecution(undefined, settings)).toMatchObject({
+it("keeps a new chat on the native tool loop and normalizes imported model choices", async () => {
+  expect(await initialChatExecution()).toEqual({
     executionBackend: "dyad",
-    modelSelection: { provider: "openai", name: "gpt-5" },
+    modelSelection: undefined,
   });
   expect(
-    await initialChatExecution(undefined, { ...settings, recentModels: [] }),
-  ).toMatchObject({
-    executionBackend: "dyad",
-    modelSelection: { provider: "auto", name: "auto" },
-  });
-  expect(
-    await initialChatExecution(undefined, {
-      ...settings,
-      enableClaudeCodeSubscription: true,
+    await initialChatExecution({
+      provider: "claude-code",
+      name: "sonnet",
+      effortLevel: "medium",
     }),
-  ).toMatchObject({
-    executionBackend: "claude-code",
-    modelSelection: { provider: "claude-code", name: "sonnet" },
+  ).toEqual({
+    executionBackend: "dyad",
+    modelSelection: {
+      provider: "nimi",
+      name: "text.generate",
+      effortLevel: "medium",
+    },
   });
+});
+
+it("preserves the original model attribution in a continued legacy chat", () => {
+  expect(assistantAttribution("claude-code", "sonnet")).toBe(
+    "Claude Code (sonnet)",
+  );
+  expect(assistantAttribution("claude-code", "text.generate")).toBe(
+    "Nimi (text.generate)",
+  );
 });

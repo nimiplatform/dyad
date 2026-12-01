@@ -1420,9 +1420,9 @@ describe("handleLocalAgentStream", () => {
               },
             ];
             const prepared = await options.prepareStep?.({
-              messages: stepMessages,
+              messages: [...options.messages, ...stepMessages],
               stepNumber: 1,
-              steps: [],
+              steps: [{ response: { messages: stepMessages } }],
               model: {},
               experimental_context: undefined,
             });
@@ -1444,8 +1444,8 @@ describe("handleLocalAgentStream", () => {
           },
         );
 
-        const toolCallId = (preparedMessages[0].content as any[])[0].toolCallId;
-        const toolResultId = (preparedMessages[1].content as any[])[0]
+        const toolCallId = (preparedMessages.filter(m => m.role === "assistant").at(-1)!.content as any[])[0].toolCallId;
+        const toolResultId = (preparedMessages.filter(m => m.role === "tool").at(-1)!.content as any[])[0]
           .toolCallId;
         if (shouldNormalize) {
           expect(toolCallId).toHaveLength(64);
@@ -3401,7 +3401,7 @@ describe("handleLocalAgentStream", () => {
               await options.prepareStep({
                 messages: [...options.messages, ...before],
                 stepNumber: 1,
-                steps: [],
+                steps: [{ response: { messages: before } }],
               });
               await options.onStepFinish({
                 usage: { totalTokens: 200_000 },
@@ -3419,7 +3419,7 @@ describe("handleLocalAgentStream", () => {
                 const prepared = await options.prepareStep({
                   messages,
                   stepNumber: i + 1,
-                  steps: [],
+                  steps: [{ response: { messages: messages.slice(options.messages.length) } }],
                   model: {},
                   experimental_context: undefined,
                 });
@@ -3739,7 +3739,7 @@ describe("handleLocalAgentStream", () => {
               const prepared = (await options.prepareStep?.({
                 messages: stepMessages,
                 stepNumber: 1,
-                steps: [],
+                steps: [{ response: { messages: stepMessages.slice(options.messages.length) } }],
                 model: {},
                 experimental_context: undefined,
               })) ?? { messages: stepMessages };
@@ -3878,7 +3878,7 @@ describe("handleLocalAgentStream", () => {
               const preparedSecondStep = (await options.prepareStep?.({
                 messages: secondStepMessages,
                 stepNumber: 1,
-                steps: [],
+                steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
                 model: {},
                 experimental_context: undefined,
               })) ?? { messages: secondStepMessages };
@@ -4189,7 +4189,7 @@ describe("handleLocalAgentStream", () => {
             await options.prepareStep?.({
               messages: secondStepMessages,
               stepNumber: 1,
-              steps: [],
+              steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
               model: {},
               experimental_context: undefined,
             });
@@ -5122,7 +5122,7 @@ describe("handleLocalAgentStream", () => {
             const preparedSecondStep = (await options.prepareStep?.({
               messages: secondStepMessages,
               stepNumber: 1,
-              steps: [],
+              steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
               model: {},
               experimental_context: undefined,
             })) ?? { messages: secondStepMessages };

@@ -20,3 +20,6 @@ package-lock.json -linguist-generated
 
 # Binary zip fixtures for the archive reader tests.
 src/ipc/utils/zip/__fixtures__/*.zip binary
+
+# Keep the upstream license bytes identical on every target.
+LICENSE -text

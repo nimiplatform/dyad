@@ -265,22 +265,6 @@ export async function performCompaction(
     const summaryResult = streamText({
       output: fastTextOutput(),
       model: modelClient.model,
-      headers: {
-        ...getAiHeaders({
-          builtinProviderId: modelClient.builtinProviderId,
-        }),
-        [DYAD_INTERNAL_REQUEST_ID_HEADER]: dyadRequestId,
-      },
-      providerOptions: getProviderOptions({
-        dyadAppId: 0,
-        dyadRequestId,
-        dyadDisableFiles: true,
-        files: [],
-        mentionedAppsCodebases: [],
-        builtinProviderId: modelClient.builtinProviderId,
-        reasoningEffortProviderId: modelClient.reasoningEffortProviderId,
-        modelSelection: compactionModel,
-      }),
       system: COMPACTION_SYSTEM_PROMPT,
       messages: summaryMessages,
       maxRetries: 2,

@@ -9,9 +9,8 @@ import {
   escapeXmlAttr,
   escapeXmlContent,
 } from "./types";
-import { engineFetch } from "./engine_fetch";
+import { generateDyadImage } from "@/main/nimi-media";
 import { DYAD_MEDIA_DIR_NAME } from "@/ipc/utils/media_path_utils";
-import { ImageGenerationApiResponseSchema } from "@/ipc/types/image_generation";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 
 const logger = log.scope("generate_image");
@@ -47,71 +46,26 @@ Write detailed, descriptive prompts. Be specific about:
 The tool returns the file path in .dyad/media. Use the copy_file tool to copy it to the appropriate location in the project (e.g., public/assets/) and reference that path in your code.
 `;
 
-async function callGenerateImage(
-  prompt: string,
-  ctx: Pick<AgentContext, "dyadRequestId" | "abortSignal">,
-): Promise<z.infer<typeof ImageGenerationApiResponseSchema>["data"][number]> {
-  const response = await engineFetch(ctx, "/images/generations", {
-    method: "POST",
-    body: JSON.stringify({
-      prompt,
-      model: "dyad/image-gen",
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(
-      `Image generation failed: ${response.status} ${response.statusText} - ${errorText}`,
-    );
-  }
-
-  const data = ImageGenerationApiResponseSchema.parse(await response.json());
-
-  if (!data.data || data.data.length === 0) {
-    throw new DyadError(
-      "Image generation returned no results",
-      DyadErrorKind.External,
-    );
-  }
-
-  return data.data[0];
-}
-
 async function saveGeneratedImage(
-  imageData: z.infer<typeof ImageGenerationApiResponseSchema>["data"][number],
+  image: Awaited<ReturnType<typeof generateDyadImage>>,
   appPath: string,
-): Promise<string> {
+) {
   const mediaDir = path.join(appPath, DYAD_MEDIA_DIR_NAME);
   await fs.mkdir(mediaDir, { recursive: true });
-
-  const hash = crypto.randomBytes(8).toString("hex");
-  const timestamp = Date.now();
-  const fileName = `generated-${timestamp}-${hash}.png`;
-  const filePath = path.join(mediaDir, fileName);
-  const relativePath = path.join(DYAD_MEDIA_DIR_NAME, fileName);
-
-  if (imageData.b64_json) {
-    const buffer = Buffer.from(imageData.b64_json, "base64");
-    await fs.writeFile(filePath, buffer);
-  } else if (imageData.url) {
-    const response = await fetch(imageData.url);
-    if (!response.ok) {
-      throw new DyadError(
-        `Failed to download generated image: ${response.status}`,
-        DyadErrorKind.External,
-      );
-    }
-    const arrayBuffer = await response.arrayBuffer();
-    await fs.writeFile(filePath, Buffer.from(arrayBuffer));
-  } else {
-    throw new DyadError(
-      "Image generation returned no image data",
-      DyadErrorKind.External,
-    );
+  const name = `generated-${crypto.randomUUID()}.${image.ext}`;
+  const filePath = path.join(mediaDir, name);
+  image.signal.throwIfAborted();
+  try {
+    await fs.writeFile(filePath, image.bytes, {
+      flag: "wx",
+      signal: image.signal,
+    });
+    image.signal.throwIfAborted();
+  } catch (error) {
+    if (image.signal.aborted) await fs.rm(filePath, { force: true });
+    throw error;
   }
-
-  return relativePath;
+  return path.join(DYAD_MEDIA_DIR_NAME, name);
 }
 
 export const generateImageTool: ToolDefinition<
@@ -122,7 +76,6 @@ export const generateImageTool: ToolDefinition<
   inputSchema: generateImageSchema,
   defaultConsent: "always",
   modifiesState: true,
-  usesEngineEndpoint: true,
 
   isEnabled: (ctx) => ctx.isDyadPro,
 
@@ -145,7 +98,7 @@ export const generateImageTool: ToolDefinition<
     );
 
     try {
-      const imageData = await callGenerateImage(args.prompt, ctx);
+      const imageData = await generateDyadImage(args.prompt, ctx.abortSignal);
 
       const relativePath = await saveGeneratedImage(imageData, ctx.appPath);
 

@@ -11,9 +11,10 @@
  * Usage:
  *   node generate.mjs --spec specs/<name>.spec.json [--target 180000] [--force]
  *
- * Env: DYAD_PRO_KEY or DYAD_PRO_API_KEY (required), DYAD_ENGINE_URL (optional),
+ * Env: DYAD_EVAL_FIXTURE_URL (required),
  *      CMPGEN_MODEL (default gpt-5.6-sol).
  */
+import { evalFixtureUrl } from "../../../../../testing/eval-fixture-url.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,12 +35,10 @@ const MIN_TOKENS = Number(argValue("--min", "165000"));
 const MAX_TOKENS = Number(argValue("--max", "210000"));
 const FORCE = argv.includes("--force");
 
-const API_KEY = process.env.DYAD_PRO_API_KEY || process.env.DYAD_PRO_KEY;
-const ENGINE_URL = process.env.DYAD_ENGINE_URL || "https://engine.dyad.sh/v1";
+const ENGINE_URL = evalFixtureUrl();
 const MODEL = process.env.CMPGEN_MODEL || "gpt-5.6-sol";
 
 if (!SPEC_PATH) fail("Missing --spec <path>");
-if (!API_KEY) fail("Missing DYAD_PRO_KEY / DYAD_PRO_API_KEY in env");
 
 function fail(msg) {
   console.error(`[generate] FATAL: ${msg}`);
@@ -103,9 +102,9 @@ async function generateWithSol({ system, user, maxTokens = 30000 }) {
   for (let attempt = 1; attempt <= 5; attempt++) {
     try {
       const res = await fetch(`${ENGINE_URL}/chat/completions`, {
+        redirect: "error",
         method: "POST",
         headers: {
-          Authorization: `Bearer ${API_KEY}`,
           "Content-Type": "application/json",
         },
         body,

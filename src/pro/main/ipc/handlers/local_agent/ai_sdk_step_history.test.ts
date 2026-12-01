@@ -1,3 +1,4 @@
+import { messagesForAgentStep } from "./prepare_step_utils";
 import type { LanguageModelV3StreamPart } from "@ai-sdk/provider";
 import { describe, expect, it } from "vitest";
 import { streamText, stepCountIs, tool, type ModelMessage } from "ai";
@@ -58,7 +59,8 @@ describe("AI SDK step history contract", () => {
           execute: async () => "file contents",
         }),
       },
-      prepareStep: ({ messages }) => {
+      prepareStep: ({ steps }) => {
+        const messages = messagesForAgentStep(base, steps);
         seen.push(messages);
         return { messages: [base[2], summary, ...messages.slice(base.length)] };
       },

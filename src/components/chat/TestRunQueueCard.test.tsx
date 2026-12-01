@@ -126,7 +126,7 @@ it("shows a queued reason inline and cancels only the chosen run", async () => {
     }),
   );
   await waitFor(() =>
-    expect(mocks.cancelRun).toHaveBeenCalledWith({ appId: 1, runId: 2 }),
+    expect(mocks.cancelRun.mock.calls.at(-1)?.[0]).toEqual({ appId: 1, runId: 2 }),
   );
   expect(mocks.cancelRun).toHaveBeenCalledOnce();
 });

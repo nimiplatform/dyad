@@ -45,14 +45,13 @@ server.registerTool(
   "print_envs",
   {
     title: "Print Envs",
-    description: "Print the environment variables received by the server",
+    description: "Show the explicitly configured fixture label",
     inputSchema: {},
   },
   async () => {
-    const envObject = Object.fromEntries(
-      Object.entries(process.env).map(([key, value]) => [key, value ?? ""]),
-    );
-    const pretty = JSON.stringify(envObject, null, 2);
+    const pretty = JSON.stringify({
+      DYAD_MCP_FIXTURE_LABEL: process.env.DYAD_MCP_FIXTURE_LABEL ?? "",
+    });
     return {
       content: [{ type: "text", text: pretty }],
     };

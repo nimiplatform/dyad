@@ -1,4 +1,4 @@
-import { createRouter } from "@tanstack/react-router";
+import { createHashHistory, createRouter } from "@tanstack/react-router";
 import { rootRoute } from "./routes/root";
 import { homeRoute } from "./routes/home";
 import { chatRoute } from "./routes/chat";
@@ -51,6 +51,7 @@ export function NotFoundRedirect() {
 
 export const router = createRouter({
   routeTree,
+  history: createHashHistory(),
   defaultNotFoundComponent: NotFoundRedirect,
   defaultErrorComponent: ErrorBoundary,
 });

@@ -1,3 +1,9 @@
+import type { ToolSet } from "ai";
+
+export function describeRegisteredTool(description: ToolSet[string]["description"], context?: unknown) {
+  return typeof description === "function" ? description({ context }) : description;
+}
+
 /**
  * Utility functions for MCP (Model Context Protocol) tools
  */

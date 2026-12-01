@@ -1,20 +1,15 @@
-import { readSettings } from "@/main/settings";
 import type { ModelSelection, UserSettings } from "@/lib/schemas";
-import { executionBackendForModel } from "@/shared/execution_backend";
-import { resolveDefaultModelSelection } from "./model_effort";
+import { normalizeModelSelection } from "./model_effort";
 
-/** Shared by standalone chat creation and the initial chats of created/imported apps. */
+/** New chats use Dyad's native tool loop, including imports from older backends. */
 export async function initialChatExecution(
   modelSelection?: ModelSelection,
-  settings: UserSettings = readSettings(),
+  _settings?: UserSettings,
 ) {
-  const selected =
-    modelSelection ??
-    (settings.selectedModel.provider === "claude-code"
-      ? await resolveDefaultModelSelection(settings)
-      : undefined);
   return {
-    modelSelection: selected,
-    executionBackend: executionBackendForModel(selected),
+    modelSelection: modelSelection
+      ? await normalizeModelSelection(modelSelection)
+      : undefined,
+    executionBackend: "dyad" as const,
   };
 }

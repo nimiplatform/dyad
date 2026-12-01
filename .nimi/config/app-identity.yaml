@@ -1,0 +1,8 @@
+app_id: io.github.nimiplatform.dyad
+display_name: Dyad
+version: 1.25.0-beta.1.nimi.5
+npm_package_name: dyad
+cargo_package_name: dyad-shell
+native_bundle_identifier: ai.nimi.apps.io.github.nimiplatform.dyad
+package_author: Will Chen <willchen90@gmail.com>
+identity_role: scaffold-generated-authoring-input

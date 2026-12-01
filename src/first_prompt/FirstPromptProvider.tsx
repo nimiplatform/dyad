@@ -47,7 +47,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { SetupBanner } from "@/components/SetupBanner";
+import { AppModelConfigSurface } from "@nimiplatform/kit/features/model-config";
+import { useNimiAppSession } from "@nimiplatform/kit/auth/app";
 import {
   createFirstPromptCommandRunner,
   getRequestedChatModeForFirstPrompt,
@@ -99,6 +100,7 @@ export function FirstPromptProvider({
   idSource: IdSource;
   settleDelayMs: number;
 }) {
+  const { snapshot: nimi } = useNimiAppSession();
   const store = useStore();
   const navigate = useNavigate();
   const pathname = useRouterState({
@@ -399,7 +401,37 @@ export function FirstPromptProvider({
                 : "Choose how Dyad should access AI before generating your app."}
             </DialogDescription>
           </DialogHeader>
-          <SetupBanner variant="dialog" forceShow />
+          {nimi.runtime.status === "connected" && (
+            <div className="max-h-[80vh] overflow-auto p-5">
+              <AppModelConfigSurface
+                scope={nimi.runtime.scope}
+                appId="io.github.nimiplatform.dyad"
+                capabilityContracts={["text.generate"]}
+                contentLayer="dialog"
+              />
+              <button
+                type="button"
+                className="mt-3 rounded border px-3 py-1"
+                onClick={async () => {
+                  await queryClient.invalidateQueries({
+                    queryKey: ["dyad-model-availability"],
+                  });
+                  if (
+                    queryClient.getQueryData([
+                      "dyad-model-availability",
+                      nimi.runtime.status === "connected" &&
+                        nimi.runtime.scope.viewKey,
+                    ]) === true
+                  ) {
+                    setIsSetupDialogOpen(false);
+                    resumeAfterProviderConfigured();
+                  }
+                }}
+              >
+                Continue with this configuration
+              </button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </FirstPromptContext.Provider>

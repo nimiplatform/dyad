@@ -213,39 +213,6 @@ export default function HomePage() {
             disabled={isCheckingProviders}
           />
 
-          {!isSettingsLoading &&
-            !isLoadingLanguageModelProviders &&
-            !hasDyadProApiKey && (
-              <div className="-mt-2 flex justify-end px-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    posthog.capture("home:setup-pill:click");
-                    sendFirstPrompt({
-                      type: "ARM_FOR_SETUP",
-                      payload: {
-                        prompt: inputValue,
-                        attachments,
-                        selectedApp: selectedApp ?? undefined,
-                        chatMode: homeSubmitChatMode,
-                        isChatModeExplicit: hasManuallySelectedChatMode,
-                      },
-                    });
-                  }}
-                  className={
-                    hasConfiguredAiProvider
-                      ? "flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground hover:underline"
-                      : "flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/10 hover:underline"
-                  }
-                >
-                  <Zap aria-hidden="true" className="size-3.5" />
-                  {hasConfiguredAiProvider
-                    ? "Manage AI setup"
-                    : "Connect AI to build — takes a minute"}
-                </button>
-              </div>
-            )}
-
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {randomPrompts.map((item) => (
               <button

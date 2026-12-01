@@ -36,9 +36,7 @@ const h = vi.hoisted(() => {
     // 42300+. Read at call time, but set here so it is unambiguous.
     process.env.DYAD_E2E_PORT_BLOCK_INDEX =
       process.env.APPBENCH_PORT_BLOCK ?? "4";
-    if (!process.env.DYAD_PRO_API_KEY && process.env.DYAD_PRO_KEY) {
-      process.env.DYAD_PRO_API_KEY = process.env.DYAD_PRO_KEY;
-    }
+
   }
   return { ipcHandlers: new Map() };
 });
@@ -155,7 +153,7 @@ async function json(url: string, init?: RequestInit) {
   > | null = null;
 
   beforeAll(async () => {
-    expect(process.env.DYAD_PRO_API_KEY, "DYAD_PRO_KEY required").toBeTruthy();
+    expect(process.env.DYAD_EVAL_FIXTURE_URL, "local benchmark fixture required").toBeTruthy();
     // Preflight: neon-sim + engine proxy must be up.
     await json(`${SIM}/__sim/state`);
     await fetch(`${PROXY}/healthz`).then((r) => {
@@ -207,7 +205,7 @@ async function json(url: string, init?: RequestInit) {
           web_crawl: "always",
         },
         providerSettings: {
-          auto: { apiKey: { value: process.env.DYAD_PRO_API_KEY! } },
+          auto: { apiKey: { value: "fixture" } },
         },
         neon: {
           accessToken: { value: "sim-token" },

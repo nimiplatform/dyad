@@ -42,6 +42,21 @@ describe("useVoiceToText", () => {
   let mediaRecorderInstances: MockMediaRecorder[];
 
   beforeEach(() => {
+    // The hook runs in jsdom. Supply the browser audio decoder and let the
+    // production converter build the WAV header and signed PCM samples.
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        async decodeAudioData(data: ArrayBuffer) {
+          const samples = new Float32Array(data.byteLength ? 4 : 0);
+          return {
+            numberOfChannels: 1,
+            length: samples.length,
+            getChannelData: () => samples,
+          };
+        }
+      },
+    );
     transcribeAudioMock.mockReset();
     mediaRecorderInstances = [];
     trackStopMock = vi.fn();
@@ -219,7 +234,11 @@ describe("useVoiceToText", () => {
 
     const request = transcribeAudioMock.mock.calls[0][0];
     expect(request.audioData).toBeInstanceOf(Uint8Array);
-    expect(request.audioData.byteLength).toBe(10);
+    expect(request.filename).toBe("recording.wav");
+    expect(new TextDecoder().decode(request.audioData.slice(0, 4))).toBe(
+      "RIFF",
+    );
+    expect(request.audioData.byteLength).toBe(52);
     expect(recorder.start).toHaveBeenCalledWith(AUDIO_RECORDING_TIMESLICE_MS);
     expect(onTranscription).toHaveBeenCalledWith("hello world");
     expect(trackStopMock).toHaveBeenCalledTimes(1);
@@ -298,9 +317,7 @@ describe("useVoiceToText", () => {
       expect.stringContaining("maximum size"),
     );
     expect(transcribeAudioMock).toHaveBeenCalledTimes(1);
-    expect(transcribeAudioMock.mock.calls[0][0].audioData).toHaveLength(
-      MAX_AUDIO_RECORDING_BYTES - 1,
-    );
+    expect(transcribeAudioMock.mock.calls[0][0].audioData).toHaveLength(52);
     expect(onTranscription).toHaveBeenCalledWith("bounded audio");
   });
 

@@ -1,5 +1,4 @@
-import { ModelPicker } from "./ModelPicker";
-import { ProModeSelector } from "./ProModeSelector";
+import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
 import { ChatModeSelector } from "./ChatModeSelector";
 
 export function ChatInputControls() {
@@ -7,8 +6,7 @@ export function ChatInputControls() {
     <div className="flex items-center">
       <ChatModeSelector />
       <div className="w-1.5"></div>
-      <ModelPicker />
-      <ProModeSelector />
+      <DesktopModelSettings />
     </div>
   );
 }

@@ -9,7 +9,7 @@
  * serving `e2e-tests/fixtures/*.md` via the `tc=<name>` protocol), and the real
  * response processor (dyad-tag parsing, file writes, git commits, db messages).
  *
- * What is mocked: only the `electron` module (see ./electron_mock).
+ * The Electron module and model binding are test doubles. The model fixture uses its own loopback server.
  *
  * Parallel safety: every instance uses an ephemeral port (listen on 0), a
  * unique temp dir keyed by pid + randomness, and a private fake-LLM dump dir.
@@ -18,6 +18,9 @@
  *
  * See ./CHAT_FLOW_HARNESS.md for the migration cookbook.
  */
+import { vi } from "vitest";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import * as dyadModelClient from "@/ipc/utils/get_model_client";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -285,6 +288,7 @@ export async function setupChatFlowHarness(
   const { electronMock } = options;
   const envSnapshot = snapshotHarnessEnv();
   let fakeLlm: FakeLlmServerHandle | undefined;
+  let restoreFixtureModel: (() => void) | undefined;
   let tmpRoot: string | undefined;
 
   try {
@@ -377,6 +381,16 @@ export async function setupChatFlowHarness(
 
     // 4. Custom provider + model rows (same shape the Settings UI creates).
     const providerId = options.provider?.id ?? "testing";
+    // This harness exercises Dyad's app-owned tools and file changes with
+    // its existing scripted model server. It does not certify Nimi access.
+    if (providerId === "testing" && !options.provider?.apiBaseUrl) {
+      const scripted = createOpenAICompatible({ name: "dyad-fixture", baseURL: `${fakeLlmUrl}/v1` });
+      const name = options.model?.apiName ?? "test-model";
+      const spy = vi.spyOn(dyadModelClient, "getModelClient").mockResolvedValue({
+        modelClient: { model: scripted(name) }, runtimeModel: { name, provider: providerId },
+      });
+      restoreFixtureModel = () => spy.mockRestore();
+    }
     await db.insert(language_model_providers).values({
       id: providerId,
       name: options.provider?.name ?? "test-provider",
@@ -595,6 +609,7 @@ export async function setupChatFlowHarness(
         // inherit URLs pointing at this harness's now-closed ephemeral port.
         electronMock.ipcHandlers.clear();
         electronMock.ipcListeners?.clear();
+        restoreFixtureModel?.();
         restoreHarnessEnv(envSnapshot);
         activeChatFlowHarness = false;
         for (const release of releaseActorAdmissions.reverse()) {
@@ -655,6 +670,7 @@ export async function setupChatFlowHarness(
     }
     electronMock.ipcHandlers.clear();
     electronMock.ipcListeners?.clear();
+    restoreFixtureModel?.();
     restoreHarnessEnv(envSnapshot);
     throw error;
   }

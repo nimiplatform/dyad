@@ -3,9 +3,8 @@ import type {
   ModelSelection,
   UserSettings,
 } from "@/lib/schemas";
-import { createModelSelection, getModelPreferenceKey } from "@/lib/modelEffort";
-import { findLanguageModel } from "./findLanguageModel";
-import { modelForChatBackend } from "@/shared/execution_backend";
+import { getModelPreferenceKey } from "@/lib/modelEffort";
+import { modelForChatBackend, nimiTextSelection } from "@/shared/execution_backend";
 
 export async function resolveModelSelection({
   model,
@@ -14,14 +13,10 @@ export async function resolveModelSelection({
   model: LargeLanguageModel;
   preferredEffortLevel?: string | null;
 }): Promise<ModelSelection> {
-  if (model.provider === "claude-code")
-    return { ...model, effortLevel: preferredEffortLevel ?? "medium" };
-  const catalogModel = await findLanguageModel(model);
-  return createModelSelection({
-    model,
-    catalogModel,
-    preferredEffortLevel,
-  });
+  return {
+    ...nimiTextSelection,
+    effortLevel: preferredEffortLevel ?? "default",
+  };
 }
 
 export async function resolveDefaultModelSelection(

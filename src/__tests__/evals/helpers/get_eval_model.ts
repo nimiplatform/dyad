@@ -1,9 +1,6 @@
-import {
-  createDyadEngine,
-  type DyadEngineProvider,
-} from "@/ipc/utils/llm_engine_provider";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModel } from "ai";
-import type { UserSettings } from "@/lib/schemas";
+import { evalFixtureUrl } from "../../../../testing/eval-fixture-url.mjs";
 
 export type EvalProvider = "anthropic" | "openai" | "google";
 
@@ -13,10 +10,6 @@ export type EvalProvider = "anthropic" | "openai" | "google";
 // the judge model.
 export const GPT_5_4 = "gpt-5.4";
 
-// Single source of truth for the Dyad Engine URL across the eval helpers.
-export const DYAD_ENGINE_URL =
-  process.env.DYAD_ENGINE_URL ?? "https://engine.dyad.sh/v1";
-
 // Gateway prefixes must match CLOUD_PROVIDERS in language_model_constants.ts.
 const GATEWAY_PREFIXES: Record<EvalProvider, string> = {
   openai: "",
@@ -24,11 +17,11 @@ const GATEWAY_PREFIXES: Record<EvalProvider, string> = {
   google: "gemini/",
 };
 
-export function hasDyadProKey(): boolean {
-  return !!process.env.DYAD_PRO_API_KEY;
+export function hasEvalFixture(): boolean {
+  if (!process.env.DYAD_EVAL_FIXTURE_URL) return false;
+  evalFixtureUrl();
+  return true;
 }
-
-let _provider: DyadEngineProvider | null = null;
 
 /**
  * Reassemble an SSE stream of OpenAI chat-completion chunks into a single
@@ -177,7 +170,7 @@ async function sseToNonStreamingResponse(
  */
 const evalFetch: typeof fetch = async (input, init) => {
   if (!init?.body || typeof init.body !== "string") {
-    return fetch(input, init);
+    return fetch(input, { ...init, redirect: "error" });
   }
 
   // Only the JSON parse is allowed to fail silently — if the body isn't a
@@ -191,7 +184,7 @@ const evalFetch: typeof fetch = async (input, init) => {
     parsed = JSON.parse(init.body);
     wasNonStreaming = !parsed.stream;
   } catch {
-    return fetch(input, init);
+    return fetch(input, { ...init, redirect: "error" });
   }
 
   // Force streaming — the Dyad Engine returns 500 for non-streaming requests
@@ -205,7 +198,7 @@ const evalFetch: typeof fetch = async (input, init) => {
   };
   const modifiedInit = { ...init, body: JSON.stringify(parsed) };
 
-  const response = await fetch(input, modifiedInit);
+  const response = await fetch(input, { ...modifiedInit, redirect: "error" });
 
   // Convert the SSE stream back to a single JSON response for the SDK.
   // Only reassemble when the upstream response is actually an SSE stream —
@@ -222,34 +215,14 @@ const evalFetch: typeof fetch = async (input, init) => {
   return response;
 };
 
-function getProvider(): DyadEngineProvider {
-  if (!_provider) {
-    _provider = createDyadEngine({
-      apiKey: process.env.DYAD_PRO_API_KEY,
-      baseURL: DYAD_ENGINE_URL,
-      dyadOptions: {
-        enableLazyEdits: false,
-        enableSmartFilesContext: false,
-        enableWebSearch: false,
-      },
-      settings: {} as UserSettings,
-      fetch: evalFetch,
-    });
-  }
-  return _provider;
-}
-
 export function getEvalModel(
   provider: EvalProvider,
   modelName: string,
 ): LanguageModel {
-  const dyadProvider = getProvider();
-  const modelId = `${GATEWAY_PREFIXES[provider]}${modelName}`;
-
-  // Always use the chat completions model (not .responses()) because:
-  // 1. The Dyad Engine only supports streaming for chat completions, and the
-  //    SSE-to-JSON adapter handles that format. The Responses API uses a
-  //    different SSE event format that would need its own adapter.
-  // 2. The eval tests model quality (correct tool calls), not transport layer.
-  return dyadProvider(modelId, { providerId: provider });
+  const fixture = createOpenAICompatible({
+    name: "dyad-benchmark-fixture",
+    baseURL: evalFixtureUrl(),
+    fetch: evalFetch,
+  });
+  return fixture.chatModel(GATEWAY_PREFIXES[provider] + modelName);
 }

@@ -984,14 +984,16 @@ export const DyadAppBlueprintCard: React.FC<DyadAppBlueprintCardProps> = ({
             >
               {isTimedOut
                 ? "Blueprint timed out — start a new chat to try again."
-                : isReady
+                : isReady && planData
                   ? "Your app blueprint is ready to review."
-                  : "Preparing app blueprint..."}
+                  : isReady
+                    ? "The plan has not been saved. Complete the planning question, then ask Dyad to save it."
+                    : "Preparing app blueprint..."}
             </p>
             <button
               type="button"
               onClick={() => handleApprove()}
-              disabled={!isReady || !appName || isApproving || isTimedOut}
+              disabled={!planData || !isReady || !appName || isApproving || isTimedOut}
               aria-describedby={statusId}
               className="flex items-center gap-1.5 text-sm font-medium text-primary-foreground px-5 py-2 bg-primary rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -1007,6 +1009,8 @@ export const DyadAppBlueprintCard: React.FC<DyadAppBlueprintCardProps> = ({
                   <Loader2 size={14} className="animate-spin" />
                   Generating...
                 </>
+              ) : !planData ? (
+                "Awaiting a saved plan"
               ) : !appName ? (
                 "Add an app name to continue"
               ) : (

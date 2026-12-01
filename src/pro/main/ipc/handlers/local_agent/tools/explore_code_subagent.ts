@@ -191,20 +191,6 @@ export async function runExploreCodeSubagent({
     const streamResult = streamText({
       output: fastTextOutput(),
       model: modelInfo.modelClient.model,
-      headers: getAiHeaders({
-        builtinProviderId: modelInfo.modelClient.builtinProviderId,
-      }),
-      providerOptions: getProviderOptions({
-        dyadAppId: ctx.appId,
-        dyadRequestId: ctx.dyadRequestId,
-        dyadDisableFiles: true,
-        files: [],
-        mentionedAppsCodebases: [],
-        builtinProviderId: modelInfo.modelClient.builtinProviderId,
-        reasoningEffortProviderId:
-          modelInfo.modelClient.reasoningEffortProviderId,
-        modelSelection: selectedModel,
-      }),
       maxOutputTokens,
       temperature,
       maxRetries: SUBAGENT_MAX_RETRIES,

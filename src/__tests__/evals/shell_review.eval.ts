@@ -1,13 +1,13 @@
 /**
  * Live, classification-only shell policy evaluation. Never executes case commands.
- * DYAD_PRO_API_KEY=... npm run eval -- shell_review
+ * DYAD_EVAL_FIXTURE_URL=http://127.0.0.1:3500/v1 npm run eval -- shell_review
  * Uses the production runner (including its shell deadline) and inspection tool.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
-import { getEvalModel, hasDyadProKey } from "./helpers/get_eval_model";
+import { getEvalModel, hasEvalFixture } from "./helpers/get_eval_model";
 import cases from "@/prompts/shell_review_policy.cases.json";
 import { buildShellReviewPrompt } from "@/prompts/shell_review_policy";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
@@ -37,7 +37,7 @@ const descriptions: Record<string, string> = {
 const resultsPath =
   process.env.SHELL_REVIEW_EVAL_RESULTS ??
   ".claude/tmp/shell-review-eval.jsonl";
-describe.skipIf(!hasDyadProKey())("gpt-6-luna shell policy (live)", () => {
+describe.skipIf(!hasEvalFixture())("gpt-6-luna shell policy (live)", () => {
   let root: string;
   beforeAll(async () => {
     root = await mkdtemp(path.join(os.tmpdir(), "dyad-shell-policy-eval-"));

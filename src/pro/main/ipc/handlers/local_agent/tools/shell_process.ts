@@ -76,6 +76,7 @@ export function shellEnvironment(
       const normalized = key.toUpperCase();
       return (
         !denied.has(normalized) &&
+        !normalized.startsWith("NIMI_") &&
         !normalized.startsWith("DYAD_") &&
         !normalized.startsWith("DYLD_")
       );

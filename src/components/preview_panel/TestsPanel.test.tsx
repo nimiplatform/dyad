@@ -379,7 +379,7 @@ describe("TestsPanel", () => {
       expect(mocks.updateSettings).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await act(async () => fireEvent.click(screen.getByText("Run all")));
-      expect(mocks.runAppTests).toHaveBeenCalledWith(
+      expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
         expect.objectContaining({ headed: true, preview: false }),
       );
 
@@ -417,7 +417,7 @@ describe("TestsPanel", () => {
 
       expect(store.get(previewNativeViewAppIdAtom)).toBeNull();
       await waitFor(() => {
-        expect(mocks.runAppTests).toHaveBeenCalledWith(
+        expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
           expect.objectContaining({ appId: 1, preview: true, parallel: false }),
         );
       });
@@ -450,7 +450,7 @@ describe("TestsPanel", () => {
       });
 
       await waitFor(() => {
-        expect(mocks.runAppTests).toHaveBeenCalledWith(
+        expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
           // `parallel: true` on purpose. Preview runs are serialized in main,
           // which is the only side that knows whether the app's tsconfig let
           // this run into the preview at all. Sending `false` from here would
@@ -472,7 +472,7 @@ describe("TestsPanel", () => {
         fireEvent.click(button);
       });
       await waitFor(() => {
-        expect(mocks.runAppTests).toHaveBeenCalledWith(
+        expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
           expect.objectContaining({ preview: true }),
         );
       });
@@ -489,7 +489,7 @@ describe("TestsPanel", () => {
       });
 
       await waitFor(() => {
-        expect(mocks.runAppTests).toHaveBeenCalledWith(
+        expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
           expect.objectContaining({ preview: false }),
         );
       });
@@ -532,7 +532,7 @@ describe("TestsPanel", () => {
       });
 
       await waitFor(() => {
-        expect(mocks.runAppTests).toHaveBeenCalledWith(
+        expect(mocks.runAppTests.mock.calls.map(([request]) => request)).toContainEqual(
           expect.objectContaining({ slowMo: true }),
         );
       });
@@ -576,7 +576,7 @@ describe("TestsPanel", () => {
     expect(runFile.disabled).toBe(false);
     await act(async () => fireEvent.click(runFile));
     expect(mocks.runAppTests).toHaveBeenCalledTimes(2);
-    expect(mocks.runAppTests).toHaveBeenLastCalledWith(
+    expect(mocks.runAppTests.mock.calls.at(-1)?.[0]).toEqual(
       expect.objectContaining({ testFile: SPEC_FILE }),
     );
     await waitFor(() => expect(runFile.disabled).toBe(true));

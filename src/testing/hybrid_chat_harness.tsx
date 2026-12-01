@@ -1,3 +1,6 @@
+import { NimiAppSessionProvider } from "@nimiplatform/kit/auth/app";
+import { createNimiAppSession } from "@nimiplatform/kit/core/app-session";
+import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 
@@ -662,6 +665,26 @@ export async function setupHybridChatHarness(
       registerChatStreamHandlers: false,
     });
     const nodeHarness = node;
+    // Renderer-business fixtures get a scoped test client. Model execution is
+    // tested separately from this presentation context.
+    const nimiSession = createNimiAppSession({
+      kind: "desktop",
+      openAccountOwner: async () => {},
+      client: {
+        auth: {
+          status: async () => ({ sessionBound: true, state: "session-bound" }),
+        },
+        currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
+        aiConfig: {
+          get: async () => ({
+            effectiveSelections: [
+              { capabilityContract: "text.generate", state: "ready" },
+            ],
+          }),
+        },
+      } as unknown as NimiLocalAppClient,
+    });
+    await nimiSession.start();
 
     if (options.testBuild) {
       process.env.FAKE_LLM_PORT = String(nodeHarness.fakeLlmPort);
@@ -1026,55 +1049,59 @@ export async function setupHybridChatHarness(
       );
       activePreviewIframeManager = previewIframeManager;
       const result = render(
-        <QueryClientProvider client={queryClient}>
-          <Provider store={store}>
-            <EntityDisposalProvider>
-              <HybridEntityDisposalWiring store={store} />
-              <PreviewErrorFacadeProvider facade={previewErrors}>
-                <PackageManagerWarningProvider manager={packageWarnings}>
-                  <ChatStreamProvider manager={chatStreamManager}>
-                    <AppRunRemoteProvider manager={appRunManager}>
-                      <GithubOpsProvider>
-                        <ImageGenerationProvider>
-                          <VersionPreviewProvider>
-                            <PreviewIframeProvider
-                              appRunState={appRunManager}
-                              manager={previewIframeManager}
-                            >
-                              <ScreenshotProvider>
-                                <ThemeProvider>
-                                  <DeepLinkProvider>
-                                    <SidebarProvider defaultOpen={false}>
-                                      {opts.wireAppEvents !== false && (
-                                        <HybridAppEventWiring
-                                          store={store}
-                                          queryClient={queryClient}
-                                          chatStreamManager={chatStreamManager}
+        <NimiAppSessionProvider session={nimiSession}>
+          <QueryClientProvider client={queryClient}>
+            <Provider store={store}>
+              <EntityDisposalProvider>
+                <HybridEntityDisposalWiring store={store} />
+                <PreviewErrorFacadeProvider facade={previewErrors}>
+                  <PackageManagerWarningProvider manager={packageWarnings}>
+                    <ChatStreamProvider manager={chatStreamManager}>
+                      <AppRunRemoteProvider manager={appRunManager}>
+                        <GithubOpsProvider>
+                          <ImageGenerationProvider>
+                            <VersionPreviewProvider>
+                              <PreviewIframeProvider
+                                appRunState={appRunManager}
+                                manager={previewIframeManager}
+                              >
+                                <ScreenshotProvider>
+                                  <ThemeProvider>
+                                    <DeepLinkProvider>
+                                      <SidebarProvider defaultOpen={false}>
+                                        {opts.wireAppEvents !== false && (
+                                          <HybridAppEventWiring
+                                            store={store}
+                                            queryClient={queryClient}
+                                            chatStreamManager={
+                                              chatStreamManager
+                                            }
+                                          />
+                                        )}
+                                        <RouterProvider
+                                          router={router as never}
                                         />
-                                      )}
-                                      <RouterProvider
-                                        router={router as never}
-                                      />
-                                      <Toaster
-                                        richColors
-                                        expand
-                                        duration={500}
-                                      />
-                                    </SidebarProvider>
-                                  </DeepLinkProvider>
-                                </ThemeProvider>
-                              </ScreenshotProvider>
-                            </PreviewIframeProvider>
-                          </VersionPreviewProvider>
-                        </ImageGenerationProvider>
-                      </GithubOpsProvider>
-                    </AppRunRemoteProvider>
-                  </ChatStreamProvider>
-                </PackageManagerWarningProvider>
-              </PreviewErrorFacadeProvider>
-            </EntityDisposalProvider>
-          </Provider>
-        </QueryClientProvider>,
+                                        <Toaster
+                                          richColors
+                                          expand
+                                          duration={500}
+                                        />
+                                      </SidebarProvider>
+                                    </DeepLinkProvider>
+                                  </ThemeProvider>
+                                </ScreenshotProvider>
+                              </PreviewIframeProvider>
+                            </VersionPreviewProvider>
+                          </ImageGenerationProvider>
+                        </GithubOpsProvider>
+                      </AppRunRemoteProvider>
+                    </ChatStreamProvider>
+                  </PackageManagerWarningProvider>
+                </PreviewErrorFacadeProvider>
+              </EntityDisposalProvider>
+            </Provider>
+          </QueryClientProvider>
+        </NimiAppSessionProvider>,
       );
       return result;
     };
@@ -1672,6 +1699,7 @@ export async function setupHybridChatHarness(
           Array.from(mcpHttpProcesses, (child) => stopChildProcess(child)),
         );
         mcpHttpProcesses.clear();
+        nimiSession.dispose();
         await nodeHarness.dispose();
       } catch (error) {
         teardownError = error;

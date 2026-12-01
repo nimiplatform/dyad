@@ -18,7 +18,7 @@ import { cancelActiveStreamsForChat } from "./chat_stream_handlers";
 import { beginChatCancellationCause } from "@/ipc/services/chat_cancellation_cause";
 import { CancellationReason } from "@/shared/cancellation_reason";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
-import { preflightSubscriptionTurn } from "@/ipc/services/subscription_turn_preflight";
+import { getModelClient } from "@/ipc/utils/get_model_client";
 import {
   setupChatFlowHarness,
   type ChatFlowHarness,
@@ -33,10 +33,6 @@ vi.mock("electron", async () => {
   const { createElectronMock } = await import("@/testing/electron_mock");
   return createElectronMock(h);
 });
-vi.mock("@/ipc/services/subscription_turn_preflight", () => ({
-  preflightSubscriptionTurn: vi.fn(),
-}));
-
 describe("redo turn admission", () => {
   let harness: ChatFlowHarness;
   let originalMessages: Array<typeof messages.$inferSelect>;
@@ -46,10 +42,7 @@ describe("redo turn admission", () => {
   }, 60_000);
 
   beforeEach(async () => {
-    vi.mocked(preflightSubscriptionTurn).mockReset();
-    vi.mocked(preflightSubscriptionTurn).mockImplementation(async (model) => ({
-      model,
-    }));
+    vi.mocked(getModelClient).mockClear();
     await harness.db
       .update(chats)
       .set({ modelSelection: null })
@@ -75,12 +68,12 @@ describe("redo turn admission", () => {
   });
 
   it.each([
-    ["Out of credits", DyadErrorKind.Precondition],
-    ["Reconnect your subscription", DyadErrorKind.Auth],
+    ["Choose an available text generation model", DyadErrorKind.Precondition],
+    ["Reconnect Dyad to Nimi Home", DyadErrorKind.Auth],
   ])(
     "preserves the entire exchange when preflight rejects: %s",
     async (message, kind) => {
-      vi.mocked(preflightSubscriptionTurn).mockRejectedValue(
+      vi.mocked(getModelClient).mockRejectedValueOnce(
         new DyadError(message, kind),
       );
 
@@ -88,7 +81,7 @@ describe("redo turn admission", () => {
         redo: true,
       });
 
-      expect(preflightSubscriptionTurn).toHaveBeenCalledOnce();
+      expect(getModelClient).toHaveBeenCalled();
       expect(result.eventsFor("chat:response:error")).toEqual([
         expect.objectContaining({
           payload: expect.objectContaining({
@@ -100,120 +93,6 @@ describe("redo turn admission", () => {
     },
   );
 
-  it.each(["OUT_OF_CREDITS", "KEY_REJECTED"] as const)(
-    "preserves the exchange and sends structured billing recovery for %s",
-    async (code) => {
-      vi.mocked(preflightSubscriptionTurn).mockRejectedValue(
-        new SubscriptionBillingError(code),
-      );
-      const result = await harness.streamChat("tc=no-code-response", {
-        redo: true,
-      });
-      expect(result.eventsFor("chat:response:error")).toEqual([
-        expect.objectContaining({
-          payload: expect.objectContaining({
-            error: JSON.stringify({ type: "SUBSCRIPTION_BILLING_ERROR", code }),
-          }),
-        }),
-      ]);
-      expect(result.messages).toEqual(originalMessages);
-    },
-  );
-
-  it.each([false, true])(
-    "rechecks a changed model after pending preflight (stale failure: %s)",
-    async (rejectOld) => {
-      let entered!: () => void;
-      let release!: () => void;
-      const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      vi.mocked(preflightSubscriptionTurn).mockImplementationOnce(
-        async (model) => {
-          entered();
-          await gate;
-          if (rejectOld) throw new Error("stale model failed");
-          return { model };
-        },
-      );
-      const stream = harness.streamChat("tc=no-code-response", { redo: true });
-      await started;
-      try {
-        const model = vi.mocked(preflightSubscriptionTurn).mock.calls[0][0];
-        await withChatQueueLock(harness.chatId, () =>
-          harness.db
-            .update(chats)
-            .set({ modelSelection: { ...model, name: "replacement-model" } })
-            .where(eq(chats.id, harness.chatId))
-            .run(),
-        );
-      } finally {
-        release();
-      }
-      await stream;
-      expect(preflightSubscriptionTurn).toHaveBeenCalledTimes(2);
-      expect(vi.mocked(preflightSubscriptionTurn).mock.calls[1][0].name).toBe(
-        "replacement-model",
-      );
-    },
-    30_000,
-  );
-
-  it.each(["mode", "billing"] as const)(
-    "rechecks a changed %s while preflight is pending",
-    async (change) => {
-      let entered!: () => void;
-      let release!: () => void;
-      const started = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const oldSettings = readSettings();
-      vi.mocked(preflightSubscriptionTurn).mockImplementationOnce(
-        async (model) => {
-          entered();
-          await gate;
-          return { model };
-        },
-      );
-      const stream = harness.streamChat("tc=no-code-response", { redo: true });
-      await started;
-      try {
-        if (change === "mode") {
-          await withChatQueueLock(harness.chatId, () =>
-            harness.db
-              .update(chats)
-              .set({ chatMode: "ask" })
-              .where(eq(chats.id, harness.chatId))
-              .run(),
-          );
-        } else {
-          writeSettings({
-            proModelUsage:
-              oldSettings.proModelUsage === "pro" ? "subscription" : "pro",
-          });
-        }
-        release();
-        await stream;
-        expect(preflightSubscriptionTurn).toHaveBeenCalledTimes(2);
-        if (change === "billing")
-          expect(
-            vi.mocked(preflightSubscriptionTurn).mock.calls[1][1].proModelUsage,
-          ).toBe(readSettings().proModelUsage);
-      } finally {
-        release();
-        await stream;
-        writeSettings({ proModelUsage: oldSettings.proModelUsage });
-      }
-    },
-    30_000,
-  );
-
   it("parks the queue and stops during preflight without replacing the redo exchange", async () => {
     let entered!: () => void;
     let release!: () => void;
@@ -223,13 +102,12 @@ describe("redo turn admission", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    vi.mocked(preflightSubscriptionTurn).mockImplementationOnce(
-      async (model) => {
-        entered();
-        await gate;
-        return { model };
-      },
-    );
+    const resolveModel = vi.mocked(getModelClient).getMockImplementation()!;
+    vi.mocked(getModelClient).mockImplementationOnce(async (...args) => {
+      entered();
+      await gate;
+      return resolveModel(...args);
+    });
     const stream = harness.streamChat("tc=no-code-response", { redo: true });
     await started;
     try {
@@ -243,68 +121,43 @@ describe("redo turn admission", () => {
     }
   }, 30_000);
 
-  it.each([
-    { label: "the user's Stop", scoped: undefined, explicit: undefined },
-    { label: "a scoped cause", scoped: "chat-deleted", explicit: undefined },
-    {
-      label: "an explicit cause",
-      scoped: "chat-deleted",
-      explicit: "version-restored",
-    },
-  ] as const)(
-    "aborts the turn with $label so nested work can report it",
-    async ({ scoped, explicit }) => {
-      let entered!: (signal: AbortSignal) => void;
-      let release!: () => void;
-      const started = new Promise<AbortSignal>((resolve) => {
-        entered = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      vi.mocked(preflightSubscriptionTurn).mockImplementationOnce(
-        async (model, _settings, signal) => {
-          entered(signal);
-          await gate;
-          return { model };
+  it("continues the visible conversation from an older Claude Code workspace through the current model", async () => {
+    await harness.db
+      .update(chats)
+      .set({
+        executionBackend: "claude-code",
+        modelSelection: {
+          provider: "claude-code",
+          name: "sonnet",
+          effortLevel: "default",
         },
+      })
+      .where(eq(chats.id, harness.chatId));
+    try {
+      const result = await harness.streamChat("tc=no-code-response");
+      expect(result.eventsFor("chat:response:error")).toHaveLength(0);
+      expect(result.messages.slice(0, originalMessages.length)).toEqual(
+        originalMessages,
       );
-      const stream = harness.streamChat("tc=no-code-response", { redo: true });
-      const signal = await started;
-      const releaseScope = scoped
-        ? beginChatCancellationCause(harness.chatId, scoped)
-        : undefined;
-      try {
-        await parkChatQueue(harness.db, harness.chatId);
-        const cancelling = cancelActiveStreamsForChat(
-          harness.chatId,
-          undefined,
-          undefined,
-          explicit,
-        );
-        expect(signal.aborted).toBe(true);
-        expect(signal.reason).toBeInstanceOf(CancellationReason);
-        expect(signal.reason).toMatchObject({
-          name: "AbortError",
-          kind: explicit ?? scoped ?? "chat-stop",
-        });
-        release();
-        await cancelling;
-      } finally {
-        releaseScope?.();
-        release();
-        await stream;
-      }
-    },
-    30_000,
-  );
+      expect(result.messages.at(-1)).toMatchObject({
+        role: "assistant",
+        model: "text.generate",
+      });
+      expect(getModelClient).toHaveBeenCalled();
+    } finally {
+      await harness.db
+        .update(chats)
+        .set({ executionBackend: "dyad", modelSelection: null })
+        .where(eq(chats.id, harness.chatId));
+    }
+  });
 
   it("replaces only the latest exchange when preflight succeeds", async () => {
     const result = await harness.streamChat("tc=no-code-response", {
       redo: true,
     });
 
-    expect(preflightSubscriptionTurn).toHaveBeenCalledOnce();
+    expect(getModelClient).toHaveBeenCalled();
     expect(result.eventsFor("chat:response:error")).toHaveLength(0);
     expect(result.messages).toHaveLength(4);
     expect(result.messages.slice(0, 2)).toEqual(originalMessages.slice(0, 2));

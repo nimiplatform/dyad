@@ -11,12 +11,8 @@ import { isDotenvFilePath } from "@/utils/dotenv_redaction";
 import type { ExternalModelAdmission } from "../services/external_model_admission";
 import { awaitTurnPreflight } from "../services/await_turn_preflight";
 import type { AutoModelCandidates } from "../services/auto_model_candidates";
-import { preflightSubscriptionTurn } from "../services/subscription_turn_preflight";
 import {
-  executionBackendForModel,
-  BACKEND_SWITCH_MESSAGE,
 } from "@/shared/execution_backend";
-import { claudeStatus } from "@/ipc/services/claude_code/runtime";
 import { handleLocalAgentStream } from "@/pro/main/ipc/handlers/local_agent/local_agent_handler";
 import { v4 as uuidv4 } from "uuid";
 import { app, type IpcMainInvokeEvent, type WebContents } from "electron";
@@ -1236,28 +1232,6 @@ export function registerChatStreamHandlers() {
           settings: { ...baseSettings, selectedModel },
         });
       assertChatModeCompatibleWithModel(storedSettings, selectedChatMode);
-      if (
-        executionBackendForModel(selectedModel) !==
-        (chat.executionBackend ?? "dyad")
-      )
-        throw new DyadError(BACKEND_SWITCH_MESSAGE, DyadErrorKind.Precondition);
-      if (chat.executionBackend === "claude-code") {
-        if (trackedStream) trackedStream.drainBeforeEnd = true;
-        if (!baseSettings.enableClaudeCodeSubscription)
-          throw new DyadError(
-            'Turn on "Enable Claude Code subscription" in Settings → Experiments before using this chat.',
-            DyadErrorKind.Precondition,
-          );
-        if (req.redo)
-          throw new DyadError(
-            "Claude Code cannot replace an earlier turn without retaining hidden CLI context. Start a new chat to retry; your current chat stays unchanged.",
-            DyadErrorKind.Precondition,
-          );
-        const status = await claudeStatus();
-        if (!status.connected || !status.compatible)
-          throw new DyadError(status.detail, DyadErrorKind.Precondition);
-      }
-
       // Reserve quota before redo or attachment persistence. The reservation
       // is converted to a durable message mark only after turn acceptance.
       let isBasicAgentModeRequest = isBasicAgentMode({
@@ -1381,7 +1355,7 @@ export function registerChatStreamHandlers() {
               isDotenvFilePath(attachment.name)
             ) {
               throw new DyadError(
-                "Claude Code cannot read dotenv attachments. Remove the attachment before sending.",
+                "Environment files may contain credentials. Remove this attachment before sending.",
                 DyadErrorKind.Validation,
               );
             }
@@ -1804,6 +1778,7 @@ ${componentSnippet}
 
       const autoModelCandidates: AutoModelCandidates = new Map();
       let externalModelAdmission: ExternalModelAdmission | undefined;
+      let redoModel: Awaited<ReturnType<typeof getModelClient>> | undefined;
       const readAdmissionChat = () => {
         const latestChat = db
           .select({
@@ -1853,21 +1828,12 @@ ${componentSnippet}
                     ...attemptSettings,
                     selectedModel: modelForChatBackend(chat, attemptSettings),
                   });
-              const { mode } = await resolveChatModeForTurn({
-                storedChatMode: snapshot.chatMode,
-                requestedChatMode:
-                  req.requestedChatMode ??
-                  normalizeStoredChatMode(snapshot.chatMode),
-                settings: { ...attemptSettings, selectedModel: model },
-              });
-              return isAcceptedReplay
-                ? { model, externalModelAdmission: undefined }
-                : preflightSubscriptionTurn(
-                    model,
-                    { ...attemptSettings, selectedChatMode: mode },
-                    abortController.signal,
-                    candidates,
-                  );
+              abortController.signal.throwIfAborted();
+              // Keep the prior exchange intact when its replacement cannot start.
+              const replacement = req.redo && !isAcceptedReplay
+                ? await getModelClient(model, attemptSettings, model, {chatId: req.chatId})
+                : undefined;
+              return { model, replacement };
             })().then(
               (result) => ({ ok: true as const, ...result }),
               (error) => ({ ok: false as const, error }),
@@ -1888,7 +1854,7 @@ ${componentSnippet}
             if (!prepared.ok) throw prepared.error;
             baseSettings = attemptSettings;
             selectedModel = prepared.model;
-            externalModelAdmission = prepared.externalModelAdmission;
+            redoModel = prepared.replacement;
             autoModelCandidates.clear();
             for (const [alias, candidate] of candidates)
               autoModelCandidates.set(alias, candidate);
@@ -2103,12 +2069,7 @@ ${componentSnippet}
           // replay tool XML after an error or cancellation.
           approvalState: willUseLocalAgentStream ? "approved" : null,
           requestId: dyadRequestId,
-          model:
-            chat.executionBackend === "claude-code"
-              ? null
-              : selectedModel.connection === "subscription"
-                ? `ChatGPT subscription (${selectedModel.name})`
-                : selectedModel.name,
+          model: selectedModel.name,
           sourceCommitHash: await getCurrentCommitHash({
             path: getDyadAppPath(chat.app.path),
           }),
@@ -2166,7 +2127,7 @@ ${componentSnippet}
       } else {
         // Normal AI processing for non-test prompts
         const { modelClient, isEngineEnabled, isSmartContextEnabled } =
-          await getModelClient(
+          redoModel ?? await getModelClient(
             settings.selectedModel,
             settings,
             selectedModel,
@@ -2857,26 +2818,8 @@ This conversation includes one or more image attachments. When the user uploads 
           const smartContextMode: SmartContextMode = isDeepContextEnabled
             ? "deep"
             : "balanced";
-          const providerOptions = getProviderOptions({
-            dyadAppId: updatedChat.app.id,
-            dyadRequestId,
-            dyadDisableFiles,
-            smartContextMode,
-            files,
-            versionedFiles,
-            mentionedAppsCodebases,
-            builtinProviderId: modelClient.builtinProviderId,
-            reasoningEffortProviderId: modelClient.reasoningEffortProviderId,
-            modelSelection: selectedModel,
-          });
 
           const streamResult = streamText({
-            headers: getAiHeaders({
-              builtinProviderId: modelClient.builtinProviderId,
-              dyadRequestId,
-            }),
-            maxOutputTokens: await getMaxTokens(settings.selectedModel),
-            temperature: await getTemperature(settings.selectedModel),
             maxRetries: 2,
             model: modelClient.model,
             stopWhen: [stepCountIs(20), hasToolCall("edit-code")],
@@ -2884,7 +2827,6 @@ This conversation includes one or more image attachments. When the user uploads 
             // accumulated text (see fastTextOutput). We read fullStream parts
             // directly and never consume partialOutput.
             output: fastTextOutput(),
-            providerOptions,
             system: systemPromptOverride,
             tools,
             messages: chatMessages.filter((m) => m.content),

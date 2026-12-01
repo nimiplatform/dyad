@@ -5,6 +5,7 @@ import os from "node:os";
 import { codeSearchTool } from "./code_search";
 import type { AgentContext } from "./types";
 
+vi.mock("@/ipc/services/user_budget_service", () => ({ requireDyadProAccount: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("electron-log", () => ({
   default: {
     scope: () => ({
@@ -17,15 +18,13 @@ vi.mock("electron-log", () => ({
 }));
 
 const mocks = vi.hoisted(() => ({
-  engineFetch: vi.fn(),
+  findRelevantProjectFiles: vi.fn(),
   readSettings: vi.fn(() => ({ enableCodeExplorer: false })),
   isCodeExplorerReady: vi.fn(() => false),
 }));
 
-const engineFetchMock = mocks.engineFetch;
-vi.mock("./engine_fetch", () => ({
-  engineFetch: (...args: any[]) => engineFetchMock(...args),
-}));
+const rankFiles = mocks.findRelevantProjectFiles;
+vi.mock("@/main/nimi-code-search", () => ({ findRelevantProjectFiles: mocks.findRelevantProjectFiles }));
 
 vi.mock("@/main/settings", () => ({
   readSettings: mocks.readSettings,
@@ -35,14 +34,8 @@ vi.mock("@/ipc/processors/code_explorer", () => ({
   isCodeExplorerReady: mocks.isCodeExplorerReady,
 }));
 
-function mockEngineResponse(relevantFiles: string[]) {
-  engineFetchMock.mockResolvedValue({
-    ok: true,
-    status: 200,
-    statusText: "OK",
-    text: async () => "",
-    json: async () => ({ relevantFiles }),
-  } as any);
+function mockSearchResponse(relevantFiles: string[]) {
+  rankFiles.mockResolvedValue(relevantFiles);
 }
 
 describe("codeSearchTool", () => {
@@ -95,7 +88,7 @@ describe("codeSearchTool", () => {
       onUpdateTodos: vi.fn(),
     };
 
-    engineFetchMock.mockReset();
+    rankFiles.mockReset();
     mocks.readSettings.mockReturnValue({ enableCodeExplorer: false });
     mocks.isCodeExplorerReady.mockReturnValue(false);
   });
@@ -212,20 +205,16 @@ describe("codeSearchTool", () => {
   describe("execute - app_name (referenced apps)", () => {
     it("routes to the referenced app's path when app_name matches", async () => {
       mockContext.referencedApps.set("other-app", otherAppDir);
-      mockEngineResponse(["other.ts"]);
+      mockSearchResponse(["other.ts"]);
 
       await codeSearchTool.execute(
         { query: "bar", app_name: "other-app" },
         mockContext,
       );
 
-      expect(engineFetchMock).toHaveBeenCalledTimes(1);
-      const [, , opts] = engineFetchMock.mock.calls[0];
-      const body = JSON.parse(opts.body);
-      // The referenced app's file should be the one searched — not the current app's file.
-      const searchedPaths = body.filesContext.map(
-        (f: { path: string }) => f.path,
-      );
+      expect(rankFiles).toHaveBeenCalledTimes(1);
+      const [, files] = rankFiles.mock.calls[0];
+      const searchedPaths = files.map((file: { path: string }) => file.path);
       expect(searchedPaths).toContain("other.ts");
       expect(searchedPaths).not.toContain("current.ts");
     });
@@ -238,12 +227,12 @@ describe("codeSearchTool", () => {
           mockContext,
         ),
       ).rejects.toThrow(/Unknown app_name 'does-not-exist'/);
-      expect(engineFetchMock).not.toHaveBeenCalled();
+      expect(rankFiles).not.toHaveBeenCalled();
     });
 
     it("emits app_name in the final XML output", async () => {
       mockContext.referencedApps.set("other-app", otherAppDir);
-      mockEngineResponse(["other.ts"]);
+      mockSearchResponse(["other.ts"]);
 
       await codeSearchTool.execute(
         { query: "bar", app_name: "other-app" },
@@ -256,7 +245,7 @@ describe("codeSearchTool", () => {
     });
 
     it("omits app_name from final XML when not provided", async () => {
-      mockEngineResponse(["current.ts"]);
+      mockSearchResponse(["current.ts"]);
 
       await codeSearchTool.execute({ query: "foo" }, mockContext);
 

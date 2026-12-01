@@ -169,10 +169,9 @@ expire, so they cannot substitute either.
 formatting, check `git status` and revert unrelated skill-file churn before
 committing unless the task intentionally changes those skill docs.
 
-When editing skill files through `.agents/skills/...`, remember that
-`.agents/skills` is a symlink to `../.claude/skills`. If Git reports
-`fatal: pathspec '.agents/skills/...' is beyond a symbolic link`, inspect and
-commit the corresponding tracked `.claude/skills/...` path instead.
+Upstream skills in `.agents/skills/` each link to their tracked source under
+`.claude/skills/`. Edit and stage the corresponding source there. Nimi App
+Tools owns the real `.agents/skills/nimi-app-lifecycle/` directory.
 
 ## node_modules symlinks and `.gitignore`
 

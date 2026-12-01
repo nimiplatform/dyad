@@ -1,7 +1,7 @@
 import { ShellExperimentSwitch } from "@/components/ShellExperimentSwitch";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTheme } from "../contexts/ThemeContext";
-import { ProviderSettingsGrid } from "@/components/ProviderSettings";
+import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
 import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { ipc } from "@/ipc/types";
 import { showSuccess, showError } from "@/lib/toast";
@@ -44,7 +44,6 @@ import { BlockUnsafeNpmPackagesSwitch } from "@/components/BlockUnsafeNpmPackage
 import { CloudSandboxExperimentSwitch } from "@/components/CloudSandboxExperimentSwitch";
 import { MultiWindowExperimentSwitch } from "@/components/MultiWindowExperimentSwitch";
 import { NeonBranchProtectionSwitch } from "@/components/NeonBranchProtectionSwitch";
-import { ClaudeCodeSubscriptionExperimentSwitch } from "@/components/ClaudeCodeSubscriptionExperimentSwitch";
 import { AppPreviewDomainsSwitch } from "@/components/AppPreviewDomainsSwitch";
 import { PreviewCookieIsolationSwitch } from "@/components/PreviewCookieIsolationSwitch";
 import { TestRunInPreviewSwitch } from "@/components/TestRunInPreviewSwitch";
@@ -149,10 +148,10 @@ export default function SettingsPage() {
 
           <SettingsSection
             id={SECTION_IDS.providers}
-            title="Model Providers"
-            description="Connect the AI providers Dyad uses to build and run your apps."
+            title="Models"
+            description="Choose the models Dyad uses for chat, images, and dictation."
           >
-            <ProviderSettingsGrid />
+            <DesktopModelSettings />
           </SettingsSection>
 
           <SettingsSection
@@ -264,9 +263,6 @@ export default function SettingsPage() {
             </div>
             <div id={SETTING_IDS.enableNeonBranchProtection}>
               <NeonBranchProtectionSwitch />
-            </div>
-            <div id={SETTING_IDS.enableClaudeCodeSubscription}>
-              <ClaudeCodeSubscriptionExperimentSwitch />
             </div>
 
             <div id={SETTING_IDS.enableAppPreviewDomains}>

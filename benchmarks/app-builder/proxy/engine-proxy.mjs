@@ -1,3 +1,4 @@
+import { evalFixtureUrl } from "../../../testing/eval-fixture-url.mjs";
 import { StringDecoder } from "node:string_decoder";
 import {
   priceOf as computePrice,
@@ -13,7 +14,7 @@ import {
 // here).
 //
 // Usage:
-//   node engine-proxy.mjs [--port 7789] [--upstream https://engine.dyad.sh/v1] \
+//   node engine-proxy.mjs [--port 7789] [--upstream http://127.0.0.1:3500/v1] \
 //     [--out <dir>] [--cell <cellId>]
 // Env: APPBENCH_CELL_CEILING_USD (abort cell when estimated spend exceeds it)
 import http from "node:http";
@@ -30,7 +31,7 @@ function argOf(flag, dflt) {
   return i >= 0 ? args[i + 1] : dflt;
 }
 const PORT = Number(argOf("--port", "7789"));
-const UPSTREAM = new URL(argOf("--upstream", "https://engine.dyad.sh/v1"));
+const UPSTREAM = new URL(evalFixtureUrl(argOf("--upstream", process.env.DYAD_EVAL_FIXTURE_URL)));
 const OUT_DIR = argOf("--out", path.join(__dirname, "logs"));
 const CELL_ID = argOf("--cell", "adhoc");
 const CEILING = Number(process.env.APPBENCH_CELL_CEILING_USD || "0") || null;
@@ -182,6 +183,8 @@ const server = http.createServer((req, res) => {
     const upstreamPath =
       UPSTREAM.pathname.replace(/\/$/, "") + (req.url === "/" ? "" : req.url);
     const headers = { ...req.headers, host: UPSTREAM.host };
+    delete headers.authorization;
+    delete headers.cookie;
     delete headers["content-length"];
     headers["content-length"] = Buffer.byteLength(body);
 

@@ -545,13 +545,14 @@ describe("McpManager.listToolsWithin", () => {
             {},
             {
               toolCallId: "inspect-artboard",
-              messages: [],
+              context: {}, messages: [],
             },
           ),
         ).resolves.toMatchObject({
           content: [{ type: "text", text: "Artboard" }],
         });
         expect(requests.map((request) => request.method)).toEqual([
+          "server/discover",
           "initialize",
           "notifications/initialized",
           "tools/list",

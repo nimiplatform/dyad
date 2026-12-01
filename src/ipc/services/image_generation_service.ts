@@ -1,7 +1,5 @@
-import {
-  ImageGenerationApiResponseSchema,
-  type ImageThemeMode,
-} from "../types/image_generation";
+import { generateDyadImage } from "@/main/nimi-media";
+import { type ImageThemeMode } from "../types/image_generation";
 import { db } from "../../db";
 import { apps } from "../../db/schema";
 import { getDyadAppPath } from "../../paths/paths";
@@ -17,8 +15,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import log from "electron-log";
-import { DyadError, DyadErrorKind, isDyadError } from "@/errors/dyad_error";
-import { getDyadEngineBaseUrl } from "../utils/dyad_engine_url";
+import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { ensureDyadGitignored } from "../handlers/gitignoreUtils";
 
 const logger = log.scope("image_generation_service");
@@ -50,15 +47,7 @@ function throwIfGenerationCancelled(signal: AbortSignal): void {
   }
 }
 
-function getHttpErrorKind(status: number): DyadErrorKind {
-  if (status === 401 || status === 403) {
-    return DyadErrorKind.Auth;
-  }
-  if (status === 429) {
-    return DyadErrorKind.RateLimited;
-  }
-  return DyadErrorKind.External;
-}
+
 
 const THEME_SYSTEM_PROMPTS: Record<ImageThemeMode, string | null> = {
   plain: null,
@@ -166,134 +155,17 @@ export class ImageGenerationService {
       ? `${systemPrompt}\n\n${params.prompt}`
       : params.prompt;
 
-    const requestId = params.requestId;
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      IMAGE_GENERATION_TIMEOUT_MS,
-    );
-
-    let response: Response;
-    try {
-      response = await fetch(`${getDyadEngineBaseUrl()}/images/generations`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          "X-Dyad-Request-Id": requestId,
-        },
-        body: JSON.stringify({
-          prompt: fullPrompt,
-          model: "dyad/image-gen",
-        }),
-        signal: controller.signal,
-      });
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        throw new DyadError(
-          "Image generation cancelled or timed out.",
-          DyadErrorKind.UserCancelled,
-        );
-      }
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(IMAGE_GENERATION_TIMEOUT_MS)]);
+    const result = await generateDyadImage(fullPrompt, signal).catch(error => {
+      throwIfGenerationCancelled(controller.signal);
+      throw error;
+    });
+    const imageBuffer = result.bytes;
+    if (imageBuffer.byteLength > MAX_IMAGE_SIZE)
       throw new DyadError(
-        "Failed to connect to image generation service.",
-        DyadErrorKind.External,
+        "Generated image exceeds the project size limit",
+        DyadErrorKind.Validation,
       );
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (!response.ok) {
-      // Only log status code and request ID — never log response body
-      // as it may echo back request details including credentials
-      logger.error(
-        `Image generation API error: HTTP ${response.status} (request: ${requestId})`,
-      );
-      throw new DyadError(
-        `Image generation failed (HTTP ${response.status}). Please try again.`,
-        getHttpErrorKind(response.status),
-      );
-    }
-
-    const rawData = await response.json();
-    const parsed = ImageGenerationApiResponseSchema.safeParse(rawData);
-    if (!parsed.success) {
-      logger.error("Invalid image generation response:", parsed.error);
-      throw new DyadError(
-        "Invalid response from image generation service",
-        DyadErrorKind.External,
-      );
-    }
-
-    const imageData = parsed.data.data[0];
-    if (!imageData?.b64_json && !imageData?.url) {
-      throw new DyadError(
-        "No image data returned from generation service",
-        DyadErrorKind.External,
-      );
-    }
-
-    // Prepare image data before acquiring lock (network I/O outside lock)
-    let imageBuffer: Buffer;
-    if (imageData.b64_json) {
-      imageBuffer = Buffer.from(imageData.b64_json, "base64");
-      if (imageBuffer.byteLength > MAX_IMAGE_SIZE) {
-        throw new DyadError(
-          "Decoded image exceeds maximum allowed size",
-          DyadErrorKind.Validation,
-        );
-      }
-    } else if (imageData.url) {
-      const imageUrl = new URL(imageData.url);
-      if (imageUrl.protocol !== "https:") {
-        throw new DyadError("Image URL must use HTTPS", DyadErrorKind.External);
-      }
-      const downloadTimeoutSignal = AbortSignal.timeout(
-        IMAGE_GENERATION_TIMEOUT_MS,
-      );
-      try {
-        const imgResponse = await fetch(imageData.url, {
-          signal: AbortSignal.any([controller.signal, downloadTimeoutSignal]),
-        });
-        if (!imgResponse.ok) {
-          throw new DyadError(
-            `Failed to download image: ${imgResponse.status} ${imgResponse.statusText}`,
-            getHttpErrorKind(imgResponse.status),
-          );
-        }
-        const arrayBuffer = await imgResponse.arrayBuffer();
-        if (arrayBuffer.byteLength > MAX_IMAGE_SIZE) {
-          throw new DyadError(
-            "Downloaded image exceeds maximum allowed size",
-            DyadErrorKind.Validation,
-          );
-        }
-        imageBuffer = Buffer.from(arrayBuffer);
-      } catch (dlError) {
-        throwIfGenerationCancelled(controller.signal);
-        if (downloadTimeoutSignal.aborted) {
-          throw new DyadError(
-            "Image download timed out. Please try again.",
-            DyadErrorKind.External,
-            { cause: dlError },
-          );
-        }
-        if (isDyadError(dlError)) {
-          throw dlError;
-        }
-        throw new DyadError(
-          "Failed to download generated image.",
-          DyadErrorKind.External,
-          { cause: dlError },
-        );
-      }
-    } else {
-      throw new DyadError(
-        "Unexpected image response format",
-        DyadErrorKind.External,
-      );
-    }
-
-    throwIfGenerationCancelled(controller.signal);
 
     // Save to app's media folder under lock (consistent with media CRUD handlers)
     const savedImage = await appOperationCoordinator.run(
@@ -307,7 +179,7 @@ export class ImageGenerationService {
       },
       async () => {
         this.assertAcceptingGenerations(params.targetAppId);
-        throwIfGenerationCancelled(controller.signal);
+        throwIfGenerationCancelled(result.signal);
         const currentApp = await db.query.apps.findFirst({
           where: eq(apps.id, params.targetAppId),
         });
@@ -327,29 +199,29 @@ export class ImageGenerationService {
             .replace(/_+/g, "_")
             .replace(/^_|_$/g, "")
             .toLowerCase() || "image";
-        const fileName = `generated_${sanitizedPrompt}_${timestamp}.png`;
+        const fileName = `generated_${sanitizedPrompt}_${timestamp}.${result.ext}`;
         const filePath = safeJoin(mediaDir, fileName);
         const tempFilePath = safeJoin(mediaDir, `.${fileName}.tmp`);
 
-        throwIfGenerationCancelled(controller.signal);
+        throwIfGenerationCancelled(result.signal);
         let finalized = false;
         try {
           await fs.promises.writeFile(tempFilePath, imageBuffer, {
-            signal: controller.signal,
+            signal: result.signal,
           });
-          throwIfGenerationCancelled(controller.signal);
+          throwIfGenerationCancelled(result.signal);
           await fs.promises.rename(tempFilePath, filePath);
           finalized = true;
-          throwIfGenerationCancelled(controller.signal);
+          throwIfGenerationCancelled(result.signal);
         } catch (error) {
           const cleanupOperations = [
             fs.promises.rm(tempFilePath, { force: true }),
           ];
-          if (finalized && controller.signal.aborted) {
+          if (finalized && result.signal.aborted) {
             cleanupOperations.push(fs.promises.rm(filePath, { force: true }));
           }
           await Promise.allSettled(cleanupOperations);
-          throwIfGenerationCancelled(controller.signal);
+          throwIfGenerationCancelled(result.signal);
           throw error;
         }
 

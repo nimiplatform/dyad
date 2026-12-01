@@ -3,7 +3,6 @@ import { windowsResourceHelper } from "./utils/windows_resource_helper";
 import { isPreviewCookieIsolationEnabled } from "./ipc/services/preview_cookie_isolation";
 import {
   app,
-  autoUpdater,
   BrowserWindow,
   dialog,
   Menu,
@@ -19,7 +18,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { registerIpcHandlers } from "./ipc/ipc_host";
 import dotenv from "dotenv";
-import { updateElectronApp, UpdateSourceType } from "update-electron-app";
 import log from "electron-log";
 import {
   getSettingsFilePath,
@@ -39,7 +37,6 @@ import {
   retryRecoveryWithKeychainUnlock,
   setSafeStorageRecoveryFailureListener,
 } from "./main/safe_storage_legacy";
-import { recordUpdaterError } from "./main/updater_state";
 import { recordPreviousSessionCrash } from "./main/previous_session_crash";
 import {
   sendTelemetryEvent,
@@ -196,19 +193,6 @@ log.errorHandler.startCatching({
     log.error(formatErrorBanner(process.pid, kind, Date.now() - LAUNCH_TIME));
   },
 });
-
-// In dev, keep minidumps and logs under the project's ./userData, not the OS
-// one. Must run before crashReporter.start and before the first log call, when
-// electron-log caches its dir. macOS logs ignore userData: ~/Library/Logs/dyad.
-if (process.env.NODE_ENV === "development") {
-  const devUserData = getUserDataPath();
-  fs.mkdirSync(devUserData, { recursive: true });
-  app.setPath("userData", devUserData);
-
-  const devCrashDumps = path.join(devUserData, "Crashpad");
-  fs.mkdirSync(devCrashDumps, { recursive: true });
-  app.setPath("crashDumps", devCrashDumps);
-}
 
 log.eventLogger.startLogging();
 log.scope.labelPadding = false;
@@ -405,8 +389,8 @@ registerIpcHandlers();
 // Decide the git directory depending on environment
 function resolveLocalGitDirectory() {
   if (!app.isPackaged) {
-    // Dev: app.getAppPath() is the project root
-    return path.join(app.getAppPath(), "node_modules/dugite/git");
+    // The business module is built under .vite/build.
+    return path.join(__dirname, "../..", "node_modules/dugite/git");
   }
 
   // Packaged app: git is bundled via extraResource
@@ -430,6 +414,8 @@ if (process.defaultApp) {
 }
 
 export async function onReady() {
+  const bridge = startNimiBridge();
+  app.once("will-quit", () => bridge.unregister());
   // Take over the sentinel before any startup work that can crash. Migrations,
   // the keychain and git all run below; if one of them kills us, a sentinel
   // still naming the previous session would report this crash as that one.
@@ -648,7 +634,6 @@ export async function onReady() {
     void maybeUpgradeManagedNode();
   }
 
-  await onFirstRunMaybe(settings);
   await createFreshStartupWindow();
   createApplicationMenu();
 
@@ -661,32 +646,6 @@ export async function onReady() {
     managed_node_installed: !!managedNodeVersion,
     managed_node_version: managedNodeVersion,
   });
-
-  logger.info("Auto-update enabled=", settings.enableAutoUpdate);
-  if (settings.enableAutoUpdate) {
-    // Technically we could just pass the releaseChannel directly to the host,
-    // but this is more explicit and falls back to stable if there's an unknown
-    // release channel.
-    const postfix = settings.releaseChannel === "beta" ? "beta" : "stable";
-    const host = `https://api.dyad.sh/v1/update/${postfix}`;
-    logger.info("Auto-update release channel=", postfix);
-    // update-electron-app logs updater errors at info level, which the
-    // warn-filtered bug-report logs drop — leaving only the orphaned stack
-    // trace tail. Log at error level and record for debug bundles.
-    autoUpdater.on("error", (error) => {
-      logger.error("Auto-updater error:", error);
-      recordUpdaterError(error);
-    });
-    updateElectronApp({
-      logger,
-      updateInterval: "60 minutes",
-      updateSource: {
-        type: UpdateSourceType.ElectronPublicUpdateService,
-        repo: "dyad-sh/dyad",
-        host,
-      },
-    }); // additional configuration options available
-  }
 }
 
 function scheduleSafeStorageKeychainUnlockRetryAfterRendererLoad(): void {
@@ -749,8 +708,30 @@ async function promptMoveToApplicationsFolder(): Promise<void> {
   }
 }
 
-declare global {
-  const MAIN_WINDOW_VITE_DEV_SERVER_URL: string;
+let developmentRenderer = "";
+let bindNimiWindow: (window: BrowserWindow) => () => void;
+let startNimiBridge: () => { unregister(): void };
+export { onNimiSessionReady } from "./main/nimi-session";
+import { resetHelpSessions } from "./ipc/handlers/help_bot_handlers";
+import { invalidateNimiSession } from "./main/nimi-session";
+import { cancelAllActiveStreams } from "./ipc/handlers/chat_stream_handlers";
+
+export function configureDyadHost(
+  renderer: string,
+  bind: typeof bindNimiWindow,
+  start: typeof startNimiBridge,
+) {
+  bindNimiWindow = bind;
+  developmentRenderer = renderer;
+  startNimiBridge = start;
+}
+export function onNimiSessionInvalidated() {
+  invalidateNimiSession();
+  resetHelpSessions();
+  void cancelAllActiveStreams();
+  for (const window of productWindows.values()) {
+    if (!window.isDestroyed()) window.webContents.reload();
+  }
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -942,6 +923,8 @@ const createWindow = ({
     // frame: false,
   });
   mainWindow = browserWindow;
+  const unbindChrome = bindNimiWindow(browserWindow);
+  browserWindow.once("closed", unbindChrome);
   deepLinkWindowReadiness.setTarget(browserWindow);
   crashRecoveryWindowReadiness.setTarget(browserWindow);
   productWindows.set(windowSessionId, browserWindow);
@@ -1014,7 +997,7 @@ const createWindow = ({
   const packagedRendererUrl = pathToFileURL(
     path.join(__dirname, "../renderer/main_window/index.html"),
   ).href;
-  const allowedDevServerUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL || undefined;
+  const allowedDevServerUrl = developmentRenderer || undefined;
   configureTrustedRenderer({
     devServerUrl: allowedDevServerUrl,
     packagedRendererUrl,
@@ -1068,8 +1051,8 @@ const createWindow = ({
 
   // and load the index.html of the app.
   let initialLoad: Promise<void>;
-  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) {
-    initialLoad = browserWindow.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  if (developmentRenderer) {
+    initialLoad = browserWindow.loadURL(developmentRenderer);
   } else {
     initialLoad = browserWindow.loadFile(
       path.join(__dirname, "../renderer/main_window/index.html"),
@@ -1394,20 +1377,6 @@ const createApplicationMenu = () => {
   const appMenu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(appMenu);
 };
-
-// Register dyad-media:// protocol for serving persistent media attachments.
-// Must be called before app.whenReady().
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: "dyad-media",
-    privileges: {
-      standard: true,
-      secure: true,
-      supportFetchAPI: true,
-      stream: true,
-    },
-  },
-]);
 
 // A cold-start protocol URL arrives in argv before any renderer is ready.
 // Queue it in both production and E2E builds; the latter skips only the

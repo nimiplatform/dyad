@@ -1,3 +1,4 @@
+import { projectToolEnv } from "./child_env";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { spawn as defaultSpawnPty } from "node-pty";
@@ -250,8 +251,7 @@ export class PtySessionManager {
     });
     const sessionId = randomUUID();
     const env = {
-      ...process.env,
-      ...shellEnv,
+      ...projectToolEnv({ ...process.env, ...shellEnv }),
       TERM: "xterm-256color",
       COLORTERM: "truecolor",
     };

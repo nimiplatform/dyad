@@ -1,4 +1,6 @@
 import fetch from "@/ipc/utils/native_fetch";
+import { readSettings } from "@/main/settings";
+import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
 import { z } from "zod";
 
 export const UserInfoResponseSchema = z.object({
@@ -39,4 +41,29 @@ export async function fetchUserInfo(
     throw new UserInfoApiError(response.status);
   }
   return UserInfoResponseSchema.parse(await response.json());
+}
+
+// The upstream inference endpoints previously enforced the account check for
+// these Pro tools. Nimi handles inference, while Dyad still owns entitlement.
+export async function requireDyadProAccount(
+  signal?: AbortSignal,
+): Promise<void> {
+  const key = readSettings().providerSettings?.auto?.apiKey?.value;
+  if (!key) throw new SubscriptionBillingError("KEY_REJECTED");
+  let account: UserInfoResponse;
+  try {
+    account = await fetchUserInfo(key, signal);
+  } catch (error) {
+    if (
+      error instanceof UserInfoApiError &&
+      (error.status === 401 || error.status === 403)
+    )
+      throw new SubscriptionBillingError("KEY_REJECTED");
+    if (error instanceof UserInfoApiError && error.status === 402)
+      throw new SubscriptionBillingError("OUT_OF_CREDITS");
+    throw error;
+  }
+  signal?.throwIfAborted();
+  if (account.usedCredits >= account.totalCredits)
+    throw new SubscriptionBillingError("OUT_OF_CREDITS");
 }

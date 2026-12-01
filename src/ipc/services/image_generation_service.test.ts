@@ -10,6 +10,9 @@ import {
   type HandlerTestHarness,
   setupHandlerTestHarness,
 } from "@/testing/handler_test_harness";
+import { generateDyadImage } from "@/main/nimi-media";
+vi.mock("@/main/nimi-media", () => ({ generateDyadImage: vi.fn() }));
+
 import { ImageGenerationService } from "./image_generation_service";
 
 vi.mock("@/main/settings", async (importOriginal) => {
@@ -47,18 +50,6 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve };
 }
 
-function abortableFetch(signal?: AbortSignal): Promise<Response> {
-  return new Promise((_resolve, reject) => {
-    const rejectAbort = () =>
-      reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-    if (signal?.aborted) {
-      rejectAbort();
-    } else {
-      signal?.addEventListener("abort", rejectAbort, { once: true });
-    }
-  });
-}
-
 describe("ImageGenerationService", () => {
   const tempBase = path.join(os.tmpdir(), "dyad-image-generation-tests");
   let harness: HandlerTestHarness;
@@ -66,6 +57,13 @@ describe("ImageGenerationService", () => {
   let service: ImageGenerationService;
 
   beforeEach(() => {
+    vi.mocked(generateDyadImage)
+      .mockReset()
+      .mockImplementation(async (_prompt, signal) => ({
+        ext: "png",
+        bytes: Buffer.from("image"),
+        signal: signal!,
+      }));
     fs.rmSync(tempBase, { recursive: true, force: true });
     harness = setupHandlerTestHarness();
     service = new ImageGenerationService();
@@ -107,201 +105,49 @@ describe("ImageGenerationService", () => {
     service.endReset();
   });
 
-  it("aborts the initial generation request", async () => {
-    const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
-      abortableFetch(init?.signal ?? undefined),
+  it("aborts the active Runtime request and clears its registration", async () => {
+    vi.mocked(generateDyadImage).mockImplementationOnce(
+      (_prompt, signal) =>
+        new Promise((_resolve, reject) => {
+          signal!.addEventListener("abort", () => reject(signal!.reason), {
+            once: true,
+          });
+        }),
     );
-    vi.stubGlobal("fetch", fetchMock);
-
     const generation = generate("generation-phase");
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-
-    await expect(cancel("generation-phase")).resolves.toEqual({
-      cancelled: true,
-    });
+    await vi.waitFor(() => expect(generateDyadImage).toHaveBeenCalledOnce());
+    expect(service.cancel("generation-phase")).toBe(true);
     await expect(generation).rejects.toMatchObject({
       kind: DyadErrorKind.UserCancelled,
     });
-    await expect(cancel("generation-phase")).resolves.toEqual({
-      cancelled: false,
-    });
+    expect(service.cancel("generation-phase")).toBe(false);
   });
 
-  it("aborts the URL download with the generation controller", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ url: "https://example.com/generated.png" }],
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockImplementationOnce((_url: string, init?: RequestInit) =>
-        abortableFetch(init?.signal ?? undefined),
-      );
-    vi.stubGlobal("fetch", fetchMock);
+  it("preserves the bytes and format reported by the terminal artifact", async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    vi.mocked(generateDyadImage).mockImplementationOnce(
+      async (_prompt, signal) => ({ bytes, ext: "jpg", signal: signal! }),
+    );
+    const image = await generate("jpeg-artifact");
+    expect(image.fileName).toMatch(/\.jpg$/);
+    expect(await fs.promises.readFile(image.filePath)).toEqual(bytes);
+  });
 
-    const generation = generate("download-phase");
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-
-    await expect(cancel("download-phase")).resolves.toEqual({
-      cancelled: true,
+  it("does not write an artifact returned by an invalidated session", async () => {
+    vi.mocked(generateDyadImage).mockResolvedValueOnce({
+      bytes: Buffer.from("late"),
+      ext: "png",
+      signal: AbortSignal.abort(),
     });
-    await expect(generation).rejects.toMatchObject({
+    await expect(generate("old-scope")).rejects.toMatchObject({
       kind: DyadErrorKind.UserCancelled,
     });
-  });
-
-  it("classifies a URL download timeout as an external error", async () => {
-    const downloadTimeoutController = new AbortController();
-    vi.spyOn(AbortSignal, "timeout").mockReturnValue(
-      downloadTimeoutController.signal,
-    );
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ url: "https://example.com/generated.png" }],
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockImplementationOnce((_url: string, init?: RequestInit) =>
-        abortableFetch(init?.signal ?? undefined),
-      );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const generation = generate("download-timeout");
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    downloadTimeoutController.abort(
-      new DOMException("The operation timed out", "TimeoutError"),
-    );
-
-    await expect(generation).rejects.toMatchObject({
-      message: "Image download timed out. Please try again.",
-      kind: DyadErrorKind.External,
-    });
-    await expect(cancel("download-timeout")).resolves.toEqual({
-      cancelled: false,
-    });
-  });
-
-  it("classifies a URL download network failure as an external error", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            JSON.stringify({
-              created: 1,
-              data: [{ url: "https://example.com/generated.png" }],
-            }),
-            { status: 200 },
-          ),
-        )
-        .mockRejectedValueOnce(new TypeError("fetch failed")),
-    );
-
-    await expect(generate("download-network-failure")).rejects.toMatchObject({
-      message: "Failed to download generated image.",
-      kind: DyadErrorKind.External,
-      cause: expect.any(TypeError),
-    });
-  });
-
-  it.each([
-    [401, DyadErrorKind.Auth],
-    [403, DyadErrorKind.Auth],
-    [429, DyadErrorKind.RateLimited],
-    [503, DyadErrorKind.External],
-  ])("classifies generation HTTP %i as %s", async (status, expectedKind) => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(new Response(null, { status })),
-    );
-
-    await expect(generate(`generation-http-${status}`)).rejects.toMatchObject({
-      kind: expectedKind,
-    });
-  });
-
-  it.each([
-    [401, DyadErrorKind.Auth],
-    [403, DyadErrorKind.Auth],
-    [429, DyadErrorKind.RateLimited],
-    [503, DyadErrorKind.External],
-  ])("classifies download HTTP %i as %s", async (status, expectedKind) => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValueOnce(
-          new Response(
-            JSON.stringify({
-              created: 1,
-              data: [{ url: "https://example.com/generated.png" }],
-            }),
-            { status: 200 },
-          ),
-        )
-        .mockResolvedValueOnce(new Response(null, { status })),
-    );
-
-    await expect(generate(`download-http-${status}`)).rejects.toMatchObject({
-      kind: expectedKind,
-    });
-  });
-
-  it("checks for cancellation after a download body finishes", async () => {
-    const body = deferred<ArrayBuffer>();
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ url: "https://example.com/generated.png" }],
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockResolvedValueOnce({
-        ok: true,
-        arrayBuffer: () => body.promise,
-      });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const generation = generate("download-body-phase");
-    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
-    await expect(cancel("download-body-phase")).resolves.toEqual({
-      cancelled: true,
-    });
-    body.resolve(new Uint8Array([1, 2, 3]).buffer);
-
-    await expect(generation).rejects.toMatchObject({
-      kind: DyadErrorKind.UserCancelled,
-    });
+    expect(
+      fs.existsSync(path.join(tempBase, "test-app", ".dyad", "media")),
+    ).toBe(false);
   });
 
   it("checks for cancellation inside the media lock before writing", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ b64_json: Buffer.from("image").toString("base64") }],
-          }),
-          { status: 200 },
-        ),
-      ),
-    );
     const mkdirStarted = deferred<void>();
     const releaseMkdir = deferred<void>();
     vi.spyOn(fs.promises, "mkdir").mockImplementationOnce(async () => {
@@ -329,18 +175,6 @@ describe("ImageGenerationService", () => {
   });
 
   it("aborts and cleans up a file write when generation is cancelled", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ b64_json: Buffer.from("image").toString("base64") }],
-          }),
-          { status: 200 },
-        ),
-      ),
-    );
     const writeStarted = deferred<void>();
     const originalWriteFile = fs.promises.writeFile;
     const writeFile = vi
@@ -352,7 +186,13 @@ describe("ImageGenerationService", () => {
         const signal = (options as { signal?: AbortSignal } | undefined)
           ?.signal;
         writeStarted.resolve();
-        await abortableFetch(signal);
+        if (!signal) throw new Error("File write must be cancellable");
+        signal.throwIfAborted();
+        await new Promise<never>((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          }),
+        );
       });
     const rename = vi.spyOn(fs.promises, "rename");
     const rm = vi.spyOn(fs.promises, "rm");
@@ -378,18 +218,6 @@ describe("ImageGenerationService", () => {
   });
 
   it("serializes with app moves and saves using the refreshed app path", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ b64_json: Buffer.from("image").toString("base64") }],
-          }),
-          { status: 200 },
-        ),
-      ),
-    );
     const appLockAcquired = deferred<void>();
     const releaseAppLock = deferred<void>();
     const relocation = appOperationCoordinator.run(
@@ -413,7 +241,7 @@ describe("ImageGenerationService", () => {
     await appLockAcquired.promise;
 
     const generation = generate("move-during-generation");
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(generateDyadImage).toHaveBeenCalledOnce());
     releaseAppLock.resolve();
     await relocation;
 
@@ -434,18 +262,6 @@ describe("ImageGenerationService", () => {
   });
 
   it("waits for repository writers before committing a generated image", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            created: 1,
-            data: [{ b64_json: Buffer.from("image").toString("base64") }],
-          }),
-          { status: 200 },
-        ),
-      ),
-    );
     const repositoryAcquired = deferred<void>();
     const releaseRepository = deferred<void>();
     const repositoryMutation = appOperationCoordinator.run(
@@ -471,7 +287,7 @@ describe("ImageGenerationService", () => {
         settled = true;
       },
     );
-    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(generateDyadImage).toHaveBeenCalledOnce());
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -483,18 +299,12 @@ describe("ImageGenerationService", () => {
     });
   });
 
-  it("removes failed requests from the active controller registry", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response("service unavailable", { status: 503 }),
-        ),
+  it("removes a failed Runtime request from the active registry", async () => {
+    vi.mocked(generateDyadImage).mockRejectedValueOnce(
+      new Error("Model configuration is unavailable"),
     );
-
     await expect(generate("failed-request")).rejects.toThrow(
-      "Image generation failed (HTTP 503)",
+      "Model configuration is unavailable",
     );
     await expect(cancel("failed-request")).resolves.toEqual({
       cancelled: false,

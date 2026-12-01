@@ -1,3 +1,4 @@
+import { describeRegisteredTool } from "../utils/mcp_tool_utils";
 import log from "electron-log";
 import { getRemoteMcpCatalog } from "@/ipc/shared/remote_mcp_catalog";
 import { isRequiredInput, userSuppliedInputs } from "@/ipc/types/mcp_catalog";
@@ -671,7 +672,7 @@ export function registerMcpHandlers() {
       const tools = await Promise.all(
         Object.entries(remoteTools).map(async ([name, mcpTool]) => ({
           name,
-          description: mcpTool.description ?? null,
+          description: describeRegisteredTool(mcpTool.description) ?? null,
           consent: (await getStoredConsent(connection, name)) as
             | McpConsentValue
             | undefined,

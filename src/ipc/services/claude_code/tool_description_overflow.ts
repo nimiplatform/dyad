@@ -23,7 +23,10 @@ export function moveOversizedToolDescriptions(tools: ToolSet): {
   const documentation: string[] = [];
   for (const [name, tool] of Object.entries(tools)) {
     const description = tool.description;
-    if (!description || description.length <= CLAUDE_TOOL_DESCRIPTION_LIMIT) {
+    if (
+      typeof description !== "string" ||
+      description.length <= CLAUDE_TOOL_DESCRIPTION_LIMIT
+    ) {
       capped[name] = tool;
       continue;
     }

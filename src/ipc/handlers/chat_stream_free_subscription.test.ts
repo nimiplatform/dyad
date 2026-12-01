@@ -35,9 +35,6 @@ vi.mock("@/ipc/services/codex_subscription_auth", () => ({
 vi.mock("@/ipc/services/codex_subscription_credit_check", () => ({
   checkSubscriptionCredits: h.credits,
 }));
-vi.mock("@/ipc/utils/codex_subscription_provider", () => ({
-  createCodexSubscriptionModel: h.model,
-}));
 let harness: ChatFlowHarness;
 beforeAll(async () => {
   harness = await setupChatFlowHarness({

@@ -1,3 +1,4 @@
+import { describeRegisteredTool } from "@/ipc/utils/mcp_tool_utils";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
@@ -28,7 +29,6 @@ import log from "electron-log";
 import { db } from "@/db";
 import { chats, messages, type AiMessagesJsonV6 } from "@/db/schema";
 import { and, eq, sql } from "drizzle-orm";
-import { ClaudeCodeModel } from "@/ipc/services/claude_code/model";
 import { startTurnStallWatchdog } from "./turn_stall_watchdog";
 import { requireMcpToolConsent } from "@/ipc/utils/mcp_consent";
 import { buildMcpAutoApprove } from "./mcp_auto_consent";
@@ -133,6 +133,7 @@ import {
 import { sendTelemetryEvent } from "@/ipc/utils/telemetry";
 import { reportFsFailure } from "@/ipc/utils/fs_failure_telemetry";
 import {
+  messagesForAgentStep,
   prepareStepMessages,
   injectMessagesAtPositions,
   buildTodoReminderMessage,
@@ -1015,7 +1016,6 @@ export async function handleLocalAgentStream(
   const synthesizedExplorerThreadIds = new Set<string>();
   const mutationTurnId = `local-agent-turn:${placeholderMessageId}`;
   let rootMutationOwner: MutationActivityOwner | undefined;
-  let claudeRuntime: ClaudeCodeModel | undefined;
   const stallWatchdog = startTurnStallWatchdog(req.chatId);
 
   try {
@@ -1027,16 +1027,7 @@ export async function handleLocalAgentStream(
       selectedModel,
       { chatId: req.chatId, autoModelCandidates, externalModelAdmission },
     );
-    if (modelClient.model instanceof ClaudeCodeModel) {
-      claudeRuntime = modelClient.model;
-      stallWatchdog.setPhase("starting Claude Code");
-      await claudeRuntime.prepare(abortController.signal);
-      const refreshed = await loadChat();
-      if (!refreshed?.app)
-        throw new DyadError("App no longer exists", DyadErrorKind.NotFound);
-      chat = refreshed;
-      appPath = getDyadAppPath(chat.app.path);
-    }
+
     currentInferenceSource = () =>
       getInferenceSource(
         modelClient.getRuntimeModel?.() ?? runtimeModel,
@@ -1342,11 +1333,7 @@ export async function handleLocalAgentStream(
       }
     }
     const allTools: ToolSet = { ...agentTools, ...mcpToolsForRegistration };
-    if (modelClient.model instanceof ClaudeCodeModel) {
-      modelClient.model.bindTools(allTools, ctx, () =>
-        pendingUserMessages.splice(0).flat(),
-      );
-    }
+
     const registeredToolNames = new Set(Object.keys(allTools));
     if (ctx.shellReviewContext) {
       ctx.refreshShellReviewTools = () =>
@@ -1492,8 +1479,7 @@ export async function handleLocalAgentStream(
         const sanitizedAttemptMessages = normalizeToolCallIdsForTarget(
           sanitizeToolCallTranscript(attemptMessages),
         );
-        // streamText rebuilds every step from this immutable initial base plus
-        // cumulative responses. prepareStep overrides do not update that base.
+        // Keep a separate base to avoid accumulating the prior step’s transient reminders.
         const attemptBaseMessageCount = sanitizedAttemptMessages.length;
         injectionBaseMessageCount = attemptBaseMessageCount;
         let compactedBaseMessages: ModelMessage[] | undefined;
@@ -1517,22 +1503,6 @@ export async function handleLocalAgentStream(
           const streamResult = streamText({
             output: fastTextOutput(),
             model: modelClient.model,
-            headers: {
-              ...getAiHeaders({
-                builtinProviderId: modelClient.builtinProviderId,
-              }),
-              [DYAD_INTERNAL_REQUEST_ID_HEADER]: dyadRequestId,
-            },
-            providerOptions: getProviderOptions({
-              dyadAppId: chat.app.id,
-              dyadRequestId,
-              dyadDisableFiles: true, // Local agent uses tools, not file injection
-              files: [],
-              mentionedAppsCodebases: [],
-              builtinProviderId: modelClient.builtinProviderId,
-              reasoningEffortProviderId: modelClient.reasoningEffortProviderId,
-              modelSelection: selectedModel,
-            }),
             maxOutputTokens,
             temperature,
             maxRetries: 2,
@@ -1566,7 +1536,6 @@ export async function handleLocalAgentStream(
             // doesn't persist dynamically injected messages in its internal state.
             // We track the insertion index so messages appear at the same position each step.
             prepareStep: async (options) => {
-              let stepOptions = options;
 
               if (
                 !messageOverride &&
@@ -1649,15 +1618,10 @@ export async function handleLocalAgentStream(
                 }
               }
 
-              if (compactedBaseMessages) {
-                stepOptions = {
-                  ...options,
-                  messages: [
-                    ...compactedBaseMessages,
-                    ...options.messages.slice(attemptBaseMessageCount),
-                  ],
-                };
-              }
+              const stepOptions = {
+                ...options,
+                messages: messagesForAgentStep(compactedBaseMessages ?? sanitizedAttemptMessages, options.steps),
+              };
 
               const previousInjectionCount = allInjectedMessages.length;
               const preparedStep = prepareStepMessages(
@@ -1683,7 +1647,7 @@ export async function handleLocalAgentStream(
               // to return the updated options.
               let result =
                 preparedStep ??
-                (stepOptions === options ? undefined : stepOptions);
+                { messages: stepOptions.messages };
 
               // Defensive: ensure injected user messages and split tool result
               // messages don't break tool_use/tool_result pairing. This also
@@ -1791,7 +1755,8 @@ export async function handleLocalAgentStream(
             onFinish: async (response) => {
               const totalTokens = response.usage?.totalTokens;
               const inputTokens = response.usage?.inputTokens;
-              const cachedInputTokens = response.usage?.cachedInputTokens;
+              const cachedInputTokens =
+                response.usage?.inputTokenDetails?.cacheReadTokens;
               logger.log(
                 "Total tokens used:",
                 totalTokens,
@@ -2179,10 +2144,7 @@ export async function handleLocalAgentStream(
       }
 
       // Track total steps for step limit detection
-      totalStepsExecuted +=
-        modelClient.model instanceof ClaudeCodeModel
-          ? modelClient.model.stepsExecuted
-          : steps.length;
+      totalStepsExecuted += steps.length;
 
       if (responseMessages.length > 0 || allInjectedMessages.length > 0) {
         // For mid-turn compaction, slice off pre-compaction messages
@@ -2609,9 +2571,6 @@ export async function handleLocalAgentStream(
     return false; // Error - don't consume quota
   } finally {
     stallWatchdog.stop();
-    await claudeRuntime
-      ?.close()
-      .catch((error) => logger.error("Claude admission cleanup failed", error));
     await persistCompactionFallback();
     endTurnFinalization(mutationTurnId);
     // If an in-progress tool's XML preview was overlaid in the renderer
@@ -3037,7 +2996,10 @@ async function getMcpTools(
         mcpToolSet[key] = {
           description: mcpTool.description,
           inputSchema: mcpTool.inputSchema,
-          execute: async (args: unknown, execCtx: ToolExecutionOptions) => {
+          execute: async (
+            args: unknown,
+            execCtx: ToolExecutionOptions<unknown>,
+          ) => {
             const parsedKey = parseMcpToolKey(key);
             const { toolName } = parsedKey;
             // Tool cards name the app-specific configuration that ran the
@@ -3063,6 +3025,7 @@ async function getMcpTools(
                     ? args.join(" ")
                     : JSON.stringify(args).slice(0, 500);
 
+              const toolDescription = describeRegisteredTool(mcpTool.description, execCtx.context);
               const autoApprove = buildMcpAutoApprove({
                 signal: ctx.abortSignal,
                 settings: ctx.inferenceSettings ?? readSettings(),
@@ -3071,7 +3034,7 @@ async function getMcpTools(
                 chatId: ctx.chatId,
                 serverName: s.pluginName,
                 toolName: name,
-                toolDescription: mcpTool.description,
+                toolDescription,
                 inputSchema: mcpTool.inputSchema,
                 args,
               });
@@ -3081,7 +3044,7 @@ async function getMcpTools(
                   connection: s.connection,
                   serverName: s.displayName,
                   toolName: name,
-                  toolDescription: mcpTool.description,
+                  toolDescription,
                   inputPreview,
                   chatId: ctx.chatId,
                   autoApprove,

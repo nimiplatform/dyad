@@ -24,6 +24,11 @@ const isIncompleteTodo = (todo: Todo): boolean =>
 /**
  * Check if there are incomplete todos (pending or in_progress).
  */
+// AI SDK 7 passes the previous prepareStep override back on the next step.
+export function messagesForAgentStep(base: ModelMessage[], steps: ReadonlyArray<{response: {messages: ModelMessage[]}}>): ModelMessage[] {
+  return [...base, ...steps.flatMap(step => step.response.messages)];
+}
+
 export function hasIncompleteTodos(todos: Todo[]): boolean {
   return todos.some(isIncompleteTodo);
 }

@@ -1,6 +1,7 @@
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 
+import { installNimiElectronRuntimeBridge } from "@nimiplatform/kit/shell/electron/preload-cjs";
 import { contextBridge, ipcRenderer, webFrame } from "electron";
 import {
   VALID_INVOKE_CHANNELS,
@@ -14,6 +15,8 @@ import { isIpcInvokeEnvelope, unwrapIpcEnvelope } from "./ipc/contracts/core";
 import { systemSendContracts } from "./ipc/types/system";
 
 // Use the contract-derived channel arrays
+installNimiElectronRuntimeBridge({ contextBridge, ipcRenderer });
+
 const validInvokeChannels = VALID_INVOKE_CHANNELS;
 const validReceiveChannels = VALID_RECEIVE_CHANNELS;
 

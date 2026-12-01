@@ -5,7 +5,11 @@ import { ErrorComponentProps } from "@tanstack/react-router";
 import { usePostHog } from "posthog-js/react";
 import { ipc } from "@/ipc/types";
 
-export function ErrorBoundary({ error }: ErrorComponentProps) {
+export function ErrorBoundary({ error: reason }: ErrorComponentProps) {
+  const error = React.useMemo(
+    () => (reason instanceof Error ? reason : new Error(String(reason))),
+    [reason],
+  );
   const [isLoading, setIsLoading] = useState(false);
   const posthog = usePostHog();
 

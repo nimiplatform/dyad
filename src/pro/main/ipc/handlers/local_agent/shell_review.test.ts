@@ -18,7 +18,7 @@ async function setup() {
     inspect: (file: string) =>
       tool.execute!(
         { path: file, read: true },
-        { toolCallId: "inspection", messages: [] },
+        { toolCallId: "inspection", messages: [], context: {} },
       ),
   };
 }
@@ -135,7 +135,7 @@ it("invalidates inspected scripts changed while approval waits without taking ne
   await writeFile(path.join(root, "script.js"), "safe");
   await tool.execute!(
     { path: "script.js", read: true },
-    { toolCallId: "inspect", messages: [] },
+    { toolCallId: "inspect", messages: [], context: {} },
   );
   expect(await revalidateShellInspectionEvidence(root, evidence)).toBe(true);
   await writeFile(path.join(root, "script.js"), "evil");
@@ -164,11 +164,11 @@ it("keeps a content hash through later metadata-only inspection", async () => {
   await utimes(file, timestamp, timestamp);
   await tool.execute!(
     { path: "script.js", read: true },
-    { toolCallId: "read", messages: [] },
+    { toolCallId: "read", messages: [], context: {} },
   );
   await tool.execute!(
     { path: "script.js", read: false },
-    { toolCallId: "metadata", messages: [] },
+    { toolCallId: "metadata", messages: [], context: {} },
   );
   expect(await revalidateShellInspectionEvidence(root, evidence)).toBe(true);
   await writeFile(file, "evil");

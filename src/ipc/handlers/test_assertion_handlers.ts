@@ -699,19 +699,6 @@ async function callStructuredModel<T>({
       system,
       maxRetries: 1,
       abortSignal: controller.signal,
-      headers: getAiHeaders({
-        builtinProviderId: modelClient.builtinProviderId,
-      }),
-      providerOptions: getProviderOptions({
-        dyadAppId: appId,
-        dyadRequestId,
-        dyadDisableFiles: true,
-        files: [],
-        mentionedAppsCodebases: [],
-        builtinProviderId: modelClient.builtinProviderId,
-        reasoningEffortProviderId: modelClient.reasoningEffortProviderId,
-        modelSelection,
-      }),
       messages: [{ role: "user", content: payload }],
     });
 

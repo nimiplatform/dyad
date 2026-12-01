@@ -14,7 +14,8 @@ import { VitePlugin } from "@electron-forge/plugin-vite";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { AutoUnpackNativesPlugin } from "@electron-forge/plugin-auto-unpack-natives";
-import { readFileSync } from "fs";
+import { copyFileSync, readFileSync } from "fs";
+import path from "node:path";
 import { createRequire } from "module";
 
 console.log("AZURE_CODE_SIGNING_DLIB", process.env.AZURE_CODE_SIGNING_DLIB);
@@ -89,6 +90,16 @@ const ignore = (file: string) => {
   if (file.startsWith("/worker") && !file.startsWith("/workers")) {
     return false;
   }
+  if (
+    file === "/node_modules/@nimiplatform" ||
+    file.startsWith("/node_modules/@nimiplatform/kit-protected-local-win32-x64") ||
+    file.startsWith("/assets/icon") ||
+    file === "/assets" ||
+    ["/LICENSE", "/NOTICE", "/src", "/src/pro", "/src/pro/LICENSE"].includes(
+      file,
+    )
+  )
+    return false;
   if (file.startsWith("/node_modules/stacktrace-js")) {
     return false;
   }
@@ -172,7 +183,19 @@ const config: ForgeConfig = {
     // packaged app contains loadable runtime files.
     derefSymlinks: true,
     windowsSign: isWindowsSigningEnabled ? windowsSign : undefined,
+    appBundleId: "ai.nimi.apps.io.github.nimiplatform.dyad",
     afterCopy: [
+      (buildPath, _version, _platform, _arch, callback) => {
+        try {
+          copyFileSync(
+            "dist-electron/main.js",
+            path.join(buildPath, ".vite/build/nimi-entry.mjs"),
+          );
+          callback();
+        } catch (error) {
+          callback(error as Error);
+        }
+      },
       (buildPath, _electronVersion, platform, arch, callback) => {
         removeUnusedAppPackageFiles(buildPath, platform, arch).then(
           () => callback(),
@@ -207,8 +230,20 @@ const config: ForgeConfig = {
     ],
     icon: "./assets/icon/logo",
 
-    osxSign: isEndToEndTestBuild
-      ? undefined
+    osxSign: !process.env.APPLE_TEAM_ID
+      ? {
+          identity: "-",
+          identityValidation: false,
+          preAutoEntitlements: false,
+          preEmbedProvisioningProfile: false,
+          strictVerify: true,
+          continueOnError: false,
+          optionsForFile: () => ({
+            entitlements: [],
+            hardenedRuntime: false,
+            timestamp: "none",
+          }),
+        }
       : ({
           identity: process.env.APPLE_TEAM_ID,
           // Surface the actual signing error instead of silently continuing
@@ -218,20 +253,24 @@ const config: ForgeConfig = {
           // and the cwd scan crashes on broken symlinks like CLAUDE.md)
           preEmbedProvisioningProfile: false,
         } as Record<string, unknown>),
-    osxNotarize: isEndToEndTestBuild
-      ? undefined
-      : {
-          appleId: process.env.APPLE_ID!,
-          appleIdPassword: process.env.APPLE_PASSWORD!,
-          teamId: process.env.APPLE_TEAM_ID!,
-        },
+    osxNotarize:
+      isEndToEndTestBuild || !process.env.APPLE_ID
+        ? undefined
+        : {
+            appleId: process.env.APPLE_ID!,
+            appleIdPassword: process.env.APPLE_PASSWORD!,
+            teamId: process.env.APPLE_TEAM_ID!,
+          },
     asar: {
+      unpack: "**/*.{node,dylib,dll}",
       // Native modules and node-pty helper binaries must be loadable from disk.
       unpackDir:
         "{node_modules/dyad-keychain-reader,node_modules/node-pty,node_modules/mustardscript,node_modules/@mustardscript}",
     },
     ignore,
-    extraResource: ["node_modules/dugite/git", "node_modules/@vscode"],
+    extraResource: ["node_modules/dugite/git", "node_modules/@vscode",
+      ...(process.platform === "darwin" ? ["dist-electron/nimi-native"] : []),
+    ],
     // ignore: [/node_modules\/(?!(better-sqlite3|bindings|file-uri-to-path)\/)/],
   },
   rebuildConfig: shouldSkipNativeRebuild
@@ -295,7 +334,7 @@ const config: ForgeConfig = {
       build: [
         {
           // `entry` is just an alias for `build.lib.entry` in the corresponding file of `config`.
-          entry: "src/main_bootstrap.ts",
+          entry: "src/main.ts",
           config: "vite.main.config.mts",
           target: "main",
         },

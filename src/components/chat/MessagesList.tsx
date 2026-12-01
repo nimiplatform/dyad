@@ -14,7 +14,7 @@ import {
   CHAT_SCROLL_RESTORE_EVENT,
   type ChatScrollRestorePosition,
 } from "./scroll/restore";
-import { OpenRouterSetupBanner, SetupBanner } from "../SetupBanner";
+import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
 
 import { useStreamChat } from "@/hooks/useStreamChat";
 import { useDisplayedChatMessages } from "@/hooks/useChatStream";
@@ -144,7 +144,6 @@ function FooterComponent({ context }: { context?: FooterContext }) {
     appId,
     chatAppId,
     renderSetupBanner,
-    executionBackend,
   } = context;
 
   let questionnaireSettledAt: number | undefined;
@@ -337,12 +336,6 @@ function FooterComponent({ context }: { context?: FooterContext }) {
   // work that already existed when it started. If newer commits exist, let the
   // user choose whether to keep them or restore through them.
   const handleRetry = async () => {
-    if (executionBackend === "claude-code") {
-      showError(
-        "Start a new chat to retry Claude Code. Retrying here would retain hidden context from the replaced turn.",
-      );
-      return;
-    }
     if (!selectedChatId || !appId) {
       console.error("No chat selected or app ID not available");
       return;
@@ -436,11 +429,6 @@ function FooterComponent({ context }: { context?: FooterContext }) {
     }
   };
 
-  const retryUnavailableReason =
-    executionBackend === "claude-code"
-      ? "Start a new chat to retry Claude Code; the existing CLI context cannot be replaced."
-      : undefined;
-
   // When the last assistant turn produced a commit, show the modified-files card
   // (which owns its own Undo/Retry buttons). Otherwise fall back to the standalone
   // buttons so text-only replies keep those affordances.
@@ -477,7 +465,6 @@ function FooterComponent({ context }: { context?: FooterContext }) {
           onUndo={handleUndo}
           isUndoLoading={isUndoLoading}
           onRetry={handleRetry}
-          retryUnavailableReason={retryUnavailableReason}
           isRetryLoading={isRetryLoading}
           isAnyVersionMutationPending={isAnyVersionMutationPending}
         />
@@ -508,10 +495,8 @@ function FooterComponent({ context }: { context?: FooterContext }) {
               disabled={
                 isRetryLoading ||
                 isUndoLoading ||
-                isAnyVersionMutationPending ||
-                !!retryUnavailableReason
+                isAnyVersionMutationPending
               }
-              title={retryUnavailableReason}
               onClick={handleRetry}
             >
               {isRetryLoading ? (
@@ -670,7 +655,7 @@ export const MessagesList = forwardRef<HTMLDivElement, MessagesListProps>(
         ? previewState.session.originBranch
         : null;
     const { streamMessage, isStreaming } = useStreamChat();
-    const { isAnyProviderSetup, isProviderSetup } = useLanguageModelProviders();
+    const { isAnyProviderSetup, isLoading: checkingModel } = useLanguageModelProviders();
     const { settings } = useSettings();
     const [isUndoLoading, setIsUndoLoading] = useState(false);
     const [isRetryLoading, setIsRetryLoading] = useState(false);
@@ -695,28 +680,10 @@ export const MessagesList = forwardRef<HTMLDivElement, MessagesListProps>(
       setIsRetryLoading(loading);
     }, []);
 
-    // Stabilize renderSetupBanner with proper dependencies
-    const renderSetupBanner = useCallback(() => {
-      const selectedModel =
-        selectedChat?.modelSelection ?? settings?.selectedModel;
-      if (
-        selectedModel?.name === "free" &&
-        selectedModel?.provider === "auto" &&
-        !isProviderSetup("openrouter")
-      ) {
-        return <OpenRouterSetupBanner className="w-full" />;
-      }
-      if (!isAnyProviderSetup()) {
-        return <SetupBanner />;
-      }
-      return null;
-    }, [
-      settings?.selectedModel?.name,
-      settings?.selectedModel?.provider,
-      selectedChat?.modelSelection,
-      isProviderSetup,
-      isAnyProviderSetup,
-    ]);
+    const renderSetupBanner = useCallback(() =>
+      !checkingModel && !isAnyProviderSetup() ? <DesktopModelSettings /> : null,
+      [checkingModel, isAnyProviderSetup],
+    );
 
     // Precompute which indices are cancelled prompts so the callback
     // can depend on this set instead of the full messages array reference.

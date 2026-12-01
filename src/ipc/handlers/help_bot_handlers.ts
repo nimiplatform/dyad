@@ -1,6 +1,9 @@
 import { app } from "electron";
-import { streamText, Tool } from "ai";
-import { readSettings } from "../../main/settings";
+import { streamText, tool, isStepCount } from "ai";
+import { z } from "zod";
+import { createDyadTextModel } from "@/main/nimi-model";
+import { searchWithJev } from "@/main/nimi-search";
+import { captureNimiSession } from "@/main/nimi-session";
 
 import log from "electron-log";
 import { safeSend } from "../utils/safe_sender";
@@ -8,15 +11,8 @@ import {
   cancelOrphanedBaseStream,
   fastTextOutput,
 } from "../utils/stream_text_utils";
-import {
-  createOpenAI,
-  openai,
-  OpenAIResponsesProviderOptions,
-} from "@ai-sdk/openai";
 import { createTypedHandler } from "./base";
 import { helpContracts } from "../types/help";
-import { getTestFetchOption } from "../utils/test_fetch_override";
-import { resolveBuiltinModelAlias } from "../shared/remote_language_model_catalog";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 
 const logger = log.scope("help-bot");
@@ -26,17 +22,14 @@ type HelpMessage = { role: "user" | "assistant"; content: string };
 const helpSessions = new Map<string, HelpMessage[]>();
 const activeHelpStreams = new Map<string, AbortController>();
 
-export function registerHelpBotHandlers() {
-  // Abort in-flight help-bot streams and drop session history on quit.
-  // (Guarded: `app` is undefined when this module is imported in unit tests.)
-  app?.on?.("before-quit", () => {
-    for (const controller of activeHelpStreams.values()) {
-      controller.abort();
-    }
-    activeHelpStreams.clear();
-    helpSessions.clear();
-  });
+export function resetHelpSessions() {
+  for (const controller of activeHelpStreams.values()) controller.abort();
+  activeHelpStreams.clear();
+  helpSessions.clear();
+}
 
+export function registerHelpBotHandlers() {
+  app?.on?.("before-quit", resetHelpSessions);
   createTypedHandler(helpContracts.start, async (event, params) => {
     const { sessionId, message } = params;
     try {
@@ -63,41 +56,27 @@ export function registerHelpBotHandlers() {
 
       const abortController = new AbortController();
       activeHelpStreams.set(sessionId, abortController);
-      const settings = await readSettings();
-      const apiKey = settings.providerSettings?.["auto"]?.apiKey?.value;
-      const provider = createOpenAI({
-        baseURL: "https://helpchat.dyad.sh/v1",
-        apiKey,
-        ...getTestFetchOption(),
-      });
-      const helpBotModel = await resolveBuiltinModelAlias(
-        "dyad/help-bot/default",
-      );
-
-      if (!helpBotModel || helpBotModel.providerId !== "openai") {
-        // Help bot requires OpenAI provider because it uses the OpenAI
-        // responses API via a custom baseURL (helpchat.dyad.sh).
-        throw new Error(
-          `Help bot requires an OpenAI model (got provider: ${helpBotModel?.providerId ?? "none"}). ` +
-            `The 'dyad/help-bot/default' alias must resolve to an OpenAI model.`,
-        );
-      }
-
+      const signal = AbortSignal.any([
+        abortController.signal,
+        captureNimiSession().signal,
+      ]);
+      const model = await createDyadTextModel();
       let assistantContent = "";
 
       const stream = streamText({
         output: fastTextOutput(),
-        model: provider.responses(helpBotModel.apiName),
-        providerOptions: {
-          openai: {
-            reasoningSummary: "auto",
-          } satisfies OpenAIResponsesProviderOptions,
-        },
+        model,
+        abortSignal: signal,
+        system:
+          "Help the user use Dyad. Search the official documentation directory for relevant links. Never claim to have read a page you only have a link for.",
         tools: {
-          web_search_preview: openai.tools.webSearchPreview({
-            searchContextSize: "high",
-          }) as Tool,
+          find_dyad_docs: tool({
+            description: "Find official Dyad guide links by topic.",
+            inputSchema: z.object({ topic: z.string().min(1).max(120) }),
+            execute: ({ topic }) => searchWithJev(`site:dyad.sh/docs ${topic}`, signal),
+          }),
         },
+        stopWhen: isStepCount(3),
         messages: updatedHistory as any,
         maxRetries: 1,
         onError: (error) => {
@@ -120,7 +99,8 @@ export function registerHelpBotHandlers() {
       (async () => {
         try {
           for await (const part of fullStream) {
-            if (abortController.signal.aborted) break;
+            signal.throwIfAborted();
+            if (part.type === "error") throw part.error;
 
             if (part.type === "text-delta") {
               assistantContent += part.text;
@@ -132,6 +112,7 @@ export function registerHelpBotHandlers() {
             }
           }
 
+          signal.throwIfAborted();
           // Finalize session history
           const finalHistory: HelpMessage[] = [
             ...updatedHistory,
@@ -141,7 +122,7 @@ export function registerHelpBotHandlers() {
 
           safeSend(event.sender, "help:chat:response:end", { sessionId });
         } catch (err) {
-          if ((err as any)?.name === "AbortError") {
+          if (signal.aborted || (err as any)?.name === "AbortError") {
             logger.log("help bot stream aborted", sessionId);
             return;
           }
@@ -151,7 +132,7 @@ export function registerHelpBotHandlers() {
             error: String(err instanceof Error ? err.message : err),
           });
         } finally {
-          activeHelpStreams.delete(sessionId);
+          if (activeHelpStreams.get(sessionId) === abortController) activeHelpStreams.delete(sessionId);
         }
       })();
 

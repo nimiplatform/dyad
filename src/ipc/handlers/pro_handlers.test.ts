@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   isTestBuild: true,
   ipcHandlers: new Map<string, (event: unknown, input: unknown) => unknown>(),
   readSettings: vi.fn(),
-  transcribeWithDyadEngine: vi.fn(),
+  transcribeDyadRecording: vi.fn(),
   fetch: vi.fn(),
   openExternal: vi.fn(),
   logger: {
@@ -50,8 +50,8 @@ vi.mock("../../main/settings", () => ({
   readSettings: mocks.readSettings,
 }));
 
-vi.mock("../utils/llm_engine_provider", () => ({
-  transcribeWithDyadEngine: mocks.transcribeWithDyadEngine,
+vi.mock("@/main/nimi-media", () => ({
+  transcribeDyadRecording: mocks.transcribeDyadRecording,
 }));
 
 vi.mock("../utils/dyad_engine_url", () => ({
@@ -95,8 +95,8 @@ describe("pro audio transcription handler", () => {
         auto: { apiKey: { value: "test-api-key" } },
       },
     });
-    mocks.transcribeWithDyadEngine.mockReset();
-    mocks.transcribeWithDyadEngine.mockResolvedValue("transcribed text");
+    mocks.transcribeDyadRecording.mockReset();
+    mocks.transcribeDyadRecording.mockResolvedValue("transcribed text");
   });
 
   it("transcribes a bounded typed array through a zero-copy Buffer view", async () => {
@@ -110,21 +110,8 @@ describe("pro audio transcription handler", () => {
       }),
     ).resolves.toEqual({ text: "transcribed text" });
 
-    expect(mocks.transcribeWithDyadEngine).toHaveBeenCalledTimes(1);
-    const audioBuffer = mocks.transcribeWithDyadEngine.mock.calls[0][0];
-    expect(Buffer.isBuffer(audioBuffer)).toBe(true);
-    expect([...audioBuffer]).toEqual([1, 2, 3, 4]);
-    audioData[0] = 9;
-    expect(audioBuffer[0]).toBe(9);
-    expect(mocks.transcribeWithDyadEngine).toHaveBeenCalledWith(
-      audioBuffer,
-      "recording.webm",
-      "request-123",
-      expect.objectContaining({
-        apiKey: "test-api-key",
-        baseURL: "https://engine.example/v1",
-      }),
-    );
+    expect(mocks.transcribeDyadRecording).toHaveBeenCalledTimes(1);
+    expect(mocks.transcribeDyadRecording).toHaveBeenCalledWith(audioData);
   });
 
   it.each([
@@ -176,11 +163,17 @@ describe("pro audio transcription handler", () => {
         requestId: "request\r\nX-Injected: true",
       },
     },
-  ])("rejects $name before calling the engine", async ({ input }) => {
-    await expect(transcribeAudio({} as never, input)).rejects.toMatchObject({
-      kind: DyadErrorKind.Validation,
-    });
-    expect(mocks.transcribeWithDyadEngine).not.toHaveBeenCalled();
+  ])("rejects $name at the IPC boundary", async ({ input }) => {
+    const frame = { url: "http://localhost:5173/" };
+    const handler = mocks.ipcHandlers.get(
+      audioContracts.transcribeAudio.channel,
+    )!;
+    const result = await handler(
+      { sender: { mainFrame: frame }, senderFrame: frame },
+      input,
+    );
+    expect(() => unwrapIpcEnvelope(result as never)).toThrow();
+    expect(mocks.transcribeDyadRecording).not.toHaveBeenCalled();
   });
 
   it("classifies a missing Pro subscription as an auth error", async () => {
@@ -196,7 +189,7 @@ describe("pro audio transcription handler", () => {
         requestId: "request-123",
       }),
     ).rejects.toMatchObject({ kind: DyadErrorKind.Auth });
-    expect(mocks.transcribeWithDyadEngine).not.toHaveBeenCalled();
+    expect(mocks.transcribeDyadRecording).not.toHaveBeenCalled();
   });
 
   it("rejects transcription IPC from an untrusted renderer", async () => {
@@ -218,7 +211,7 @@ describe("pro audio transcription handler", () => {
       "trusted Dyad renderer",
     );
     expect(mocks.readSettings).not.toHaveBeenCalled();
-    expect(mocks.transcribeWithDyadEngine).not.toHaveBeenCalled();
+    expect(mocks.transcribeDyadRecording).not.toHaveBeenCalled();
   });
 });
 

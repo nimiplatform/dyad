@@ -5,6 +5,8 @@ import type {
 } from "@/lib/schemas";
 export type ExecutionBackend = "dyad" | "claude-code";
 
+export const nimiTextSelection = { provider: "nimi", name: "text.generate" } as const;
+
 export function executionBackendForModel(
   model?: { provider: string } | null,
 ): ExecutionBackend {
@@ -22,6 +24,7 @@ export function requiresNewChatForModel(
   },
   model: { provider: string },
 ): boolean {
+  if (model.provider === nimiTextSelection.provider) return false;
   return (
     chat.messages.length > 0 &&
     executionBackendForModel(model) !== (chat.executionBackend ?? "dyad")
@@ -32,6 +35,7 @@ export function assistantAttribution(
   backend: ExecutionBackend | null | undefined,
   model: string | null | undefined,
 ): string {
+  if (model === nimiTextSelection.name) return "Nimi (text.generate)";
   return backend === "claude-code"
     ? `Claude Code (${model || "model unavailable"})`
     : model || "";

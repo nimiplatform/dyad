@@ -19,7 +19,7 @@ import {
   resolveMcpConnectionsForApp,
   type ResolvedMcpConnection,
 } from "@/ipc/utils/mcp_app_scoping";
-import { sanitizeMcpName } from "@/ipc/utils/mcp_tool_utils";
+import { describeRegisteredTool, sanitizeMcpName } from "@/ipc/utils/mcp_tool_utils";
 import { requireMcpToolConsent } from "@/ipc/utils/mcp_consent";
 import { readSettings } from "@/main/settings";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
@@ -220,7 +220,7 @@ export async function collectMcpToolDefs(
         serverName: s.pluginName || "",
         displayName: s.displayName || s.pluginName || "",
         toolName,
-        description: mcpTool.description,
+        description: describeRegisteredTool(mcpTool.description),
         inputSchema,
       });
     }
@@ -341,7 +341,7 @@ export function buildMcpCapabilityMap(params: {
           executionStarted = true;
           return mcpTool.execute(args, {
             toolCallId: `mcp-sandbox-${def.toolKey}`,
-            messages: [],
+            context: {}, abortSignal: params.ctx.abortSignal, messages: [],
           });
         });
         // The SDK sometimes returns a plain string for text-only MCP

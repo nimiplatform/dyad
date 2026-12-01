@@ -1,5 +1,4 @@
 import { StrictMode, useCallback, useEffect, useState } from "react";
-import { createRoot } from "react-dom/client";
 import { router } from "./router";
 import { RouterProvider } from "@tanstack/react-router";
 import { PostHogProvider } from "posthog-js/react";
@@ -374,14 +373,16 @@ function RendererServices() {
   return windowReady ? <RouterProvider router={router} /> : null;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <PostHogProvider client={posthogClient}>
-        <EntityDisposalProvider>
-          <App />
-        </EntityDisposalProvider>
-      </PostHogProvider>
-    </QueryClientProvider>
-  </StrictMode>,
-);
+export default function DyadWorkspace() {
+  return (
+    <StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <PostHogProvider client={posthogClient}>
+          <EntityDisposalProvider>
+            <App />
+          </EntityDisposalProvider>
+        </PostHogProvider>
+      </QueryClientProvider>
+    </StrictMode>
+  );
+}

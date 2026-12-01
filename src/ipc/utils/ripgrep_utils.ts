@@ -20,23 +20,12 @@ export const RIPGREP_EXCLUDED_GLOBS = [
 export function getRgExecutablePath(): string {
   const isWindows = os.platform() === "win32";
   const executableName = isWindows ? "rg.exe" : "rg";
-  if (!app.isPackaged) {
-    // Dev: app.getAppPath() is the project root (same pattern as dugite)
-    return path.join(
-      app.getAppPath(),
-      "node_modules",
-      "@vscode",
-      "ripgrep",
-      "bin",
-      executableName,
-    );
-  }
-  // Packaged app: ripgrep is bundled via extraResource
-  // Since we extract "node_modules/@vscode/ripgrep", it's at resources/@vscode/ripgrep
+  const platformPackage = `@vscode/ripgrep-${process.platform}-${process.arch}`;
+  if (!app.isPackaged)
+    return require.resolve(`${platformPackage}/bin/${executableName}`);
   return path.join(
     process.resourcesPath,
-    "@vscode",
-    "ripgrep",
+    platformPackage,
     "bin",
     executableName,
   );

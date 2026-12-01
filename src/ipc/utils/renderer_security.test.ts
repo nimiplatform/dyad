@@ -1,4 +1,4 @@
-// @vitest-environment node
+// @vitest-environment happy-dom
 
 import type { IpcMainInvokeEvent } from "electron";
 import { describe, expect, it } from "vitest";

@@ -11,16 +11,9 @@ import {
   UserBudgetInfoSchema,
 } from "@/ipc/types";
 import { IS_TEST_BUILD } from "../utils/test_utils";
-import {
-  AUDIO_REQUEST_ID_PATTERN,
-  audioContracts,
-  MAX_AUDIO_FILENAME_LENGTH,
-  MAX_AUDIO_RECORDING_BYTES,
-  MAX_AUDIO_REQUEST_ID_LENGTH,
-} from "../types/audio";
+import { audioContracts } from "../types/audio";
 import type { TranscribeAudioParams } from "../types/audio";
-import { transcribeWithDyadEngine } from "../utils/llm_engine_provider";
-import { getDyadEngineBaseUrl } from "../utils/dyad_engine_url";
+import { transcribeDyadRecording } from "@/main/nimi-media";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 
 import { fetchUserInfo } from "../services/user_budget_service";
@@ -32,41 +25,6 @@ export {
 const logger = log.scope("pro_handlers");
 const handle = createLoggedHandler(logger);
 const typedHandle = createLoggedTypedHandler(logger);
-
-function validateAudioTranscriptionRequest(input: TranscribeAudioParams) {
-  if (
-    input.audioData.byteLength === 0 ||
-    input.audioData.byteLength > MAX_AUDIO_RECORDING_BYTES
-  ) {
-    throw new DyadError(
-      `Audio data must be between 1 and ${MAX_AUDIO_RECORDING_BYTES} bytes`,
-      DyadErrorKind.Validation,
-    );
-  }
-
-  const trimmedFilename = input.filename.trim();
-  if (
-    trimmedFilename.length === 0 ||
-    trimmedFilename.length > MAX_AUDIO_FILENAME_LENGTH ||
-    trimmedFilename.includes("/") ||
-    trimmedFilename.includes("\\") ||
-    trimmedFilename === "." ||
-    trimmedFilename === ".."
-  ) {
-    throw new DyadError("Invalid audio filename", DyadErrorKind.Validation);
-  }
-
-  if (
-    input.requestId.trim().length === 0 ||
-    input.requestId.length > MAX_AUDIO_REQUEST_ID_LENGTH ||
-    !AUDIO_REQUEST_ID_PATTERN.test(input.requestId)
-  ) {
-    throw new DyadError(
-      "Invalid transcription request ID",
-      DyadErrorKind.Validation,
-    );
-  }
-}
 
 function getSubscriptionStatusUrl() {
   return (
@@ -221,26 +179,7 @@ export function registerProHandlers() {
         );
       }
 
-      validateAudioTranscriptionRequest(input);
-
-      const audioBuffer = Buffer.from(
-        input.audioData.buffer,
-        input.audioData.byteOffset,
-        input.audioData.byteLength,
-      );
-
-      const text = await transcribeWithDyadEngine(
-        audioBuffer,
-        input.filename,
-        input.requestId,
-        {
-          apiKey,
-          baseURL: getDyadEngineBaseUrl(),
-          dyadOptions: {},
-          settings,
-        },
-      );
-
+      const text = await transcribeDyadRecording(input.audioData);
       return { text };
     },
   );

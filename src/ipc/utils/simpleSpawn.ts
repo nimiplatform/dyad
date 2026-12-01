@@ -1,3 +1,4 @@
+import { projectToolEnv } from "./child_env";
 import log from "electron-log/main";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import {
@@ -29,7 +30,7 @@ export async function simpleSpawn({
   signal?: AbortSignal;
   timeoutMs?: number;
 }): Promise<void> {
-  const spawnEnv = env ?? getPackageManagerCommandEnv();
+  const spawnEnv = env ? projectToolEnv(env) : getPackageManagerCommandEnv();
   logger.info(`Running: ${command}`);
 
   let result;

@@ -6,9 +6,8 @@
 // Scores one checkpoint with the fixed single judge (gpt-5.6-sol; --judges
 // overrides for testing). Writes results/judge/<cellId>-m<m>.json.
 //
-// Env: DYAD_PRO_KEY (or DYAD_PRO_API_KEY); DYAD_ENGINE_URL optional (defaults
-// to the real engine — deliberately NOT the recording proxy, so judge tokens
-// never pollute a cell's cost attribution).
+// Set DYAD_EVAL_FIXTURE_URL to the loopback benchmark fixture.
+import { evalFixtureUrl } from "../../../testing/eval-fixture-url.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -18,11 +17,7 @@ import { normalizeRecordedUsage, priceOf } from "../proxy/accounting.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BENCH = path.resolve(__dirname, "..");
-const ENGINE =
-  process.env.DYAD_ENGINE_URL?.replace(/\/$/, "") ??
-  "https://engine.dyad.sh/v1";
-const KEY = process.env.DYAD_PRO_API_KEY || process.env.DYAD_PRO_KEY;
-if (!KEY) throw new Error("DYAD_PRO_KEY required");
+const ENGINE = evalFixtureUrl();
 
 const DIFF_CAP = 40_000;
 const FILES_CAP = 20_000;
@@ -190,10 +185,10 @@ async function callJudge(model, extraNudge = "") {
     ],
   });
   const res = await fetch(`${ENGINE}/chat/completions`, {
+    redirect: "error",
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: `Bearer ${KEY}`,
     },
     body,
     signal: AbortSignal.timeout(240_000),

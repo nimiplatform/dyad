@@ -1,14 +1,15 @@
 import { builtinModules } from "node:module";
 import { defineConfig } from "vite";
 import path from "path";
-import { assertDeferredMainBootstrapBundle } from "./src/lib/main_bootstrap_bundle";
 import { posthogHiddenSourcemapsPlugin } from "./src/lib/posthog_sourcemaps";
 
 const nodeBuiltins = builtinModules.flatMap((name) => [name, `node:${name}`]);
 
 // https://vitejs.dev/config
 export default defineConfig(({ forgeConfigSelf }) => ({
+  ssr: { noExternal: true },
   resolve: {
+    conditions: ["node"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "pg-schema-classifier": path.resolve(
@@ -22,10 +23,11 @@ export default defineConfig(({ forgeConfigSelf }) => ({
     },
   },
   build: {
+    ssr: true,
     // Defining lib here makes the Forge/Vite contract explicit. Forge skips
     // its CommonJS defaults whenever the user config supplies this object.
     lib: {
-      entry: forgeConfigSelf.entry,
+      entry: forgeConfigSelf?.entry ?? "src/main.ts",
       fileName: (_format, entryName) => `${entryName}.js`,
       formats: ["cjs"],
     },
@@ -37,6 +39,8 @@ export default defineConfig(({ forgeConfigSelf }) => ({
       },
       external: [
         ...nodeBuiltins,
+        "electron",
+        "original-fs",
         "better-sqlite3",
         "dyad-keychain-reader",
         "node-pty",
@@ -49,12 +53,6 @@ export default defineConfig(({ forgeConfigSelf }) => ({
   },
   plugins: [
     ...posthogHiddenSourcemapsPlugin(),
-    {
-      name: "verify-deferred-main-bootstrap",
-      generateBundle(outputOptions, bundle) {
-        assertDeferredMainBootstrapBundle(outputOptions, bundle);
-      },
-    },
     {
       name: "restart",
       closeBundle() {

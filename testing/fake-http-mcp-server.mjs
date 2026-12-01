@@ -5,51 +5,56 @@ import { z } from "zod/v3";
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3002;
 
-const server = new McpServer({
-  name: "fake-http-mcp",
-  version: "0.1.0",
-});
+async function handleStatelessMcpRequest(req, res) {
+  const server = new McpServer({
+    name: "fake-http-mcp",
+    version: "0.1.0",
+  });
 
-server.registerTool(
-  "calculator_add",
-  {
-    title: "Calculator Add",
-    description: "Add two numbers and return the sum",
-    inputSchema: { a: z.number(), b: z.number() },
-  },
-  async ({ a, b }) => {
-    const sum = a + b;
-    return {
-      content: [{ type: "text", text: String(sum) }],
-    };
-  },
-);
+  server.registerTool(
+    "calculator_add",
+    {
+      title: "Calculator Add",
+      description: "Add two numbers and return the sum",
+      inputSchema: { a: z.number(), b: z.number() },
+    },
+    async ({ a, b }) => {
+      const sum = a + b;
+      return {
+        content: [{ type: "text", text: String(sum) }],
+      };
+    },
+  );
 
-server.registerTool(
-  "print_envs",
-  {
-    title: "Print Envs",
-    description: "Print the environment variables received by the server",
-    inputSchema: {},
-  },
-  async () => {
-    const envObject = Object.fromEntries(
-      Object.entries(process.env).map(([key, value]) => [key, value ?? ""]),
-    );
-    const pretty = JSON.stringify(envObject, null, 2);
-    return {
-      content: [{ type: "text", text: pretty }],
-    };
-  },
-);
+  server.registerTool(
+    "print_envs",
+    {
+      title: "Print Envs",
+      description: "Show the explicitly configured fixture label",
+      inputSchema: {},
+    },
+    async () => {
+      const pretty = JSON.stringify({
+        DYAD_MCP_FIXTURE_LABEL: process.env.DYAD_MCP_FIXTURE_LABEL ?? "",
+      });
+      return {
+        content: [{ type: "text", text: pretty }],
+      };
+    },
+  );
 
-// Create the StreamableHTTP transport
-const transport = new StreamableHTTPServerTransport({
-  sessionIdGenerator: undefined,
-});
+  // Create the StreamableHTTP transport
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+  });
 
-// Connect the server to the transport
-await server.connect(transport);
+  // Connect the server to the transport
+  await server.connect(transport);
+  res.once("close", () => {
+    void server.close();
+  });
+  await transport.handleRequest(req, res);
+}
 
 // Create HTTP server
 const httpServer = createServer(async (req, res) => {
@@ -78,7 +83,7 @@ const httpServer = createServer(async (req, res) => {
 
   try {
     // Let the transport handle body parsing (it uses raw-body internally)
-    await transport.handleRequest(req, res);
+    await handleStatelessMcpRequest(req, res);
   } catch (error) {
     if (!res.headersSent) {
       res.writeHead(500, { "Content-Type": "application/json" });

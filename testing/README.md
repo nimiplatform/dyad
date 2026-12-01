@@ -4,7 +4,7 @@ This directory contains a minimal stdio MCP server for local testing.
 
 - **Tools**:
   - **calculator_add**: adds two numbers. Inputs: `a` (number), `b` (number).
-  - **print_envs**: returns all environment variables visible to the server as pretty JSON.
+  - **print_envs**: returns the configured DYAD_MCP_FIXTURE_LABEL as JSON.
 
 ### Requirements
 
@@ -27,11 +27,10 @@ This directory contains a minimal stdio MCP server for local testing.
 
 ### Passing environment variables
 
-Environment variables provided when launching (either from your shell or by the app) will be visible to the `print_envs` tool.
+Set `DYAD_MCP_FIXTURE_LABEL` to check that the test process receives the expected label.
 
 ```bash
-export FOO=bar
-export SECRET_TOKEN=example
+export DYAD_MCP_FIXTURE_LABEL=sample
 testing/run-fake-stdio-mcp-server.sh
 ```
 
@@ -57,7 +56,7 @@ This directory contains a minimal HTTP MCP server for local testing.
 
 - **Tools**:
   - **calculator_add**: adds two numbers. Inputs: `a` (number), `b` (number).
-  - **print_envs**: returns all environment variables visible to the server as pretty JSON.
+  - **print_envs**: returns the configured DYAD_MCP_FIXTURE_LABEL as JSON.
 
 ### Requirements
 

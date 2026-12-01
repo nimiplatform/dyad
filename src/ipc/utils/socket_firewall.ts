@@ -1,3 +1,4 @@
+import { projectToolEnv } from "./child_env";
 import {
   DEFAULT_PTY_COMMAND_TIMEOUT_MS,
   PtyCommandExecutionError,
@@ -151,7 +152,7 @@ export function getPackageManagerCommandEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   return {
-    ...withManagedPnpmPath(sanitizePathEnv(env)),
+    ...withManagedPnpmPath(sanitizePathEnv(projectToolEnv(env))),
     COREPACK_ENABLE_PROJECT_SPEC: COREPACK_ENABLE_PROJECT_SPEC_DISABLED_ENV,
     COREPACK_ENABLE_STRICT: COREPACK_ENABLE_STRICT_DISABLED_ENV,
     npm_config_package_manager_strict: PNPM_PACKAGE_MANAGER_STRICT_DISABLED_ENV,

@@ -1,3 +1,4 @@
+import { describeRegisteredTool } from "@/ipc/utils/mcp_tool_utils";
 import { withReferencedAppRead } from "./tools/referenced_app_read";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { reportFsFailure } from "@/ipc/utils/fs_failure_telemetry";
@@ -90,7 +91,7 @@ import {
   gitStatusTool,
 } from "./tools/git";
 import type { LanguageModelV3ToolResultOutput } from "@ai-sdk/provider";
-import { asSchema } from "ai";
+import { asSchema, type ToolSet } from "ai";
 import {
   escapeXmlAttr,
   escapeXmlContent,
@@ -812,7 +813,7 @@ export function shouldIncludeTool(
 /** Refresh reviewer context from tools the agent can actually invoke. */
 export function refreshShellReviewToolInventory(
   ctx: AgentContext,
-  registeredTools: Record<string, { description?: string }>,
+  registeredTools: Record<string, Pick<ToolSet[string], "description">>,
   options: BuildAgentToolSetOptions = {},
 ): void {
   if (!ctx.shellReviewContext) return;
@@ -826,7 +827,7 @@ export function refreshShellReviewToolInventory(
       !!registered &&
       (!definition ||
         shouldIncludeTool(definition, ctx, options, "invocation"));
-    if (registered?.description) entry.description = registered.description;
+    if (registered?.description) entry.description = describeRegisteredTool(registered.description) ?? entry.description;
   }
   for (const [name, tool] of Object.entries(registeredTools)) {
     if (
@@ -836,7 +837,7 @@ export function refreshShellReviewToolInventory(
       const definition = definitions.get(name);
       ctx.shellReviewContext.tools.push({
         name,
-        description: tool.description ?? "",
+        description: describeRegisteredTool(tool.description) ?? "",
         available:
           !definition ||
           shouldIncludeTool(definition, ctx, options, "invocation"),

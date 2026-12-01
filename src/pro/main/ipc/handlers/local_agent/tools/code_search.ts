@@ -1,3 +1,4 @@
+import { requireDyadProAccount } from "@/ipc/services/user_budget_service";
 import { z } from "zod";
 import log from "electron-log";
 import {
@@ -7,7 +8,7 @@ import {
   escapeXmlContent,
 } from "./types";
 import { extractCodebase } from "../../../../../../utils/codebase";
-import { engineFetch } from "./engine_fetch";
+import { findRelevantProjectFiles } from "@/main/nimi-code-search";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { isCodeExplorerReady } from "@/ipc/processors/code_explorer";
 import { readSettings } from "@/main/settings";
@@ -31,10 +32,6 @@ const codeSearchSchema = z.object({
 const FileContextSchema = z.object({
   path: z.string(),
   content: z.string(),
-});
-
-const codeSearchResponseSchema = z.object({
-  relevantFiles: z.array(z.string()).describe("Paths of relevant files"),
 });
 
 type CodeSearchArgs = z.infer<typeof codeSearchSchema>;
@@ -63,24 +60,7 @@ async function callCodeSearch(
     })}>`,
   );
 
-  const response = await engineFetch(ctx, "/tools/code-search", {
-    method: "POST",
-    body: JSON.stringify({
-      query: params.query,
-      filesContext: params.filesContext,
-    }),
-  });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new DyadError(
-      `Code search failed: ${response.status} ${response.statusText} - ${errorText}`,
-      DyadErrorKind.External,
-    );
-  }
-
-  const data = codeSearchResponseSchema.parse(await response.json());
-  return data.relevantFiles;
+  return findRelevantProjectFiles(params.query, params.filesContext, ctx.abortSignal);
 }
 
 const DESCRIPTION = `Search the codebase semantically to find files relevant to a query. Use this tool when you need to discover which files contain code related to a specific concept, feature, or functionality. Returns a list of file paths that are most relevant to the search query.
@@ -104,7 +84,6 @@ export const codeSearchTool: ToolDefinition<CodeSearchArgs> = {
   description: DESCRIPTION,
   inputSchema: codeSearchSchema,
   defaultConsent: "always",
-  usesEngineEndpoint: true,
 
   // Route root discovery through the Explorer sub-agent whenever it is
   // available. Inside Explorer, retain code_search as a fallback unless the
@@ -133,6 +112,7 @@ export const codeSearchTool: ToolDefinition<CodeSearchArgs> = {
 
   execute: async (args, ctx: AgentContext) => {
     logger.log(`Executing code search: ${args.query}`);
+    await requireDyadProAccount(ctx.abortSignal);
     const targetAppPath = resolveTargetAppPath(ctx, args.app_name);
 
     // Gather all files from the project
@@ -157,7 +137,7 @@ export const codeSearchTool: ToolDefinition<CodeSearchArgs> = {
       `Searching ${filesContext.length} files for query: "${args.query}"`,
     );
 
-    // Call the code-search endpoint
+    // Rank the eligible files in the configured Nimi embedding space.
     const relevantFiles = await callCodeSearch(
       {
         query: args.query,

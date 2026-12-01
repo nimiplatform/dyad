@@ -1,3 +1,4 @@
+import { normalizeModelSelection } from "../utils/model_effort";
 import {
   claudeStatus,
   listClaudeModels,
@@ -24,11 +25,7 @@ import {
   rendererMessageColumns,
   toRendererMessages,
 } from "../utils/renderer_chat_message";
-import {
-  executionBackendForModel,
-  requiresNewChatForModel,
-  BACKEND_SWITCH_MESSAGE,
-} from "@/shared/execution_backend";
+
 import { createChatForApp } from "../utils/chat_creation_utils";
 import {
   getReferencedAppsForDisplay,
@@ -378,7 +375,7 @@ export function registerChatHandlers() {
       updates.chatMode = chatMode;
     }
     if (modelSelection !== undefined) {
-      updates.modelSelection = modelSelection;
+      updates.modelSelection = modelSelection ? await normalizeModelSelection(modelSelection) : null;
     }
     if (Object.keys(updates).length === 0) {
       return;
@@ -390,29 +387,6 @@ export function registerChatHandlers() {
         });
         if (!current)
           throw new DyadError("Chat not found", DyadErrorKind.NotFound);
-        if (modelSelection) {
-          const history = await db.query.messages.findMany({
-            where: eq(messages.chatId, chatId),
-            columns: { id: true },
-            limit: 1,
-          });
-          if (
-            requiresNewChatForModel(
-              { ...current, messages: history },
-              modelSelection,
-            )
-          ) {
-            throw new DyadError(
-              BACKEND_SWITCH_MESSAGE,
-              DyadErrorKind.Precondition,
-            );
-          }
-          updates.executionBackend = executionBackendForModel(modelSelection);
-          if (updates.executionBackend !== current.executionBackend) {
-            updates.claudeSessionId = null;
-            updates.claudeSessionState = null;
-          }
-        }
         await db.update(chats).set(updates).where(eq(chats.id, chatId));
       });
     } else {

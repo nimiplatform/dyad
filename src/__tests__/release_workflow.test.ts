@@ -10,7 +10,7 @@ describe("release workflow", () => {
     (lineEnding) => {
       const workflow = fs
         .readFileSync(
-          path.join(process.cwd(), ".github/workflows/release.yml"),
+          path.join(process.cwd(), ".github/upstream-workflows/release.yml"),
           "utf8",
         )
         .replace(/\r?\n/g, lineEnding);

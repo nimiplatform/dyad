@@ -122,3 +122,9 @@ storybook-static/
 eval-results/
 benchmark-results/
 benchmarks/code-explorer/repos/
+
+# Nimi local build inputs and generated reference projects
+.nimi/local/
+dist-electron/
+dist-web/
+dist/nimi-app/

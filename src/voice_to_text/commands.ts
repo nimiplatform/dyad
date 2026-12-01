@@ -1,3 +1,4 @@
+import { recordingToWav } from "./recording_to_wav";
 import { ipc } from "@/ipc/types";
 import {
   AUDIO_RECORDING_TIMESLICE_MS,
@@ -188,8 +189,7 @@ export function createBrowserVoiceCommandRunner(options: {
           resources.chunks = [];
           resources.recordedBytes = 0;
         }
-        void blob
-          .arrayBuffer()
+        void recordingToWav(blob)
           .then(
             (buffer) => {
               const audioData = new Uint8Array(buffer);
@@ -199,7 +199,7 @@ export function createBrowserVoiceCommandRunner(options: {
               if (cancelledAttempts.delete(command.attempt)) return null;
               return ipc.audio.transcribeAudio({
                 audioData,
-                filename: "recording.webm",
+                filename: "recording.wav",
                 requestId: options.idSource.next("voice-transcription"),
               });
             },
