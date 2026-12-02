@@ -12,10 +12,12 @@ vi.mock("./nimi-session", () => ({ captureNimiSession: capture }));
 const turns: NimiLocalAppTextTurnInput[] = [];
 let lifetime: AbortController;
 let supportedFeatures: string[];
+let configRef: string | undefined;
 beforeEach(() => {
   turns.length = 0;
   lifetime = new AbortController();
   supportedFeatures = ["input.pdf"];
+  configRef = "0123456789abcdef0123456789abcdef";
   const unused = async (): Promise<never> => {
     throw new Error("Unexpected operation");
   };
@@ -59,7 +61,7 @@ beforeEach(() => {
       ai,
       aiConfig: {
         get: async () => ({
-          record: { configRef: "0123456789abcdef0123456789abcdef" },
+          record: configRef ? { configRef } : undefined,
           revision: "4",
           effectiveSelections: [
             {
@@ -91,6 +93,15 @@ it("uses the captured configuration and preserves Chinese content through the pu
     expectedRevision: "4",
   });
   expect(turns[0].messages[0].text).toBe("制作一个计数器");
+});
+
+it("uses a ready default selection without a named configuration", async () => {
+  configRef = undefined;
+  const model = await createDyadTextModel();
+  const result = await generateText({ model, prompt: "你好", maxRetries: 0 });
+  expect(result.text).toBe("茶杯计数");
+  expect(turns).toHaveLength(1);
+  expect(turns[0].configuration).toBeUndefined();
 });
 
 it("keeps the original lifetime and never dispatches a later step after invalidation", async () => {

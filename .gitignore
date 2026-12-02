@@ -128,3 +128,4 @@ benchmarks/code-explorer/repos/
 dist-electron/
 dist-web/
 dist/nimi-app/
+/nimi-web-*.zip

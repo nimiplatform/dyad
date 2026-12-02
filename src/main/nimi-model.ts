@@ -11,10 +11,6 @@ export async function createDyadTextModel(): Promise<
   const { services, signal } = captureNimiSession();
   const config = await services.aiConfig.get({ includeRecords: true });
   signal.throwIfAborted();
-  if (!config.record)
-    throw new Error(
-      "Open Model settings and configure text generation for Dyad.",
-    );
   const selection = config.effectiveSelections.find(
     (s) => s.capabilityContract === "text.generate",
   );
@@ -29,7 +25,7 @@ export async function createDyadTextModel(): Promise<
           resource.external.target.supportedFeatures.includes("input.pdf"));
   const adapter = createNimiLocalAppVercelLanguageModel({
     ai: services.ai,
-    configuration: {
+    configuration: config.record && {
       configRef: config.record.configRef,
       expectedRevision: config.revision,
       ...(resource?.oneofKind === "local" && selection?.localLoadoutRevision
