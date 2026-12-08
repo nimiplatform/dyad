@@ -9,7 +9,8 @@ beforeEach(() => { lifetime = new AbortController(); });
 
 it("ranks every UTF-8 passage in batches from the query's embedding space", async () => {
   const sent: string[] = [];
-  const execute = vi.fn(async (spec: {inputs: string[]; purpose: string}) => {
+  const execute = vi.fn(async (spec: {inputs: string[]; purpose: string}, options?: { selection?: { slotId?: string } }) => {
+    expect(options?.selection).toEqual({ slotId: "embed" });
     expect(spec.inputs.length).toBeLessThanOrEqual(16);
     for (const s of spec.inputs) expect(Buffer.byteLength(s)).toBeLessThanOrEqual(32768);
     if (spec.purpose === "retrieval-document") sent.push(...spec.inputs);

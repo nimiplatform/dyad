@@ -12,12 +12,13 @@ vi.mock("./nimi-session", () => ({ captureNimiSession: capture }));
 const turns: NimiLocalAppTextTurnInput[] = [];
 let lifetime: AbortController;
 let supportedFeatures: string[];
-let configRef: string | undefined;
+let slotRecord: { slotId: string; revision: string } | undefined;
+
 beforeEach(() => {
   turns.length = 0;
   lifetime = new AbortController();
   supportedFeatures = ["input.pdf"];
-  configRef = "0123456789abcdef0123456789abcdef";
+  slotRecord = { slotId: "main", revision: "4" };
   const unused = async (): Promise<never> => {
     throw new Error("Unexpected operation");
   };
@@ -61,8 +62,8 @@ beforeEach(() => {
       ai,
       aiConfig: {
         get: async () => ({
-          record: configRef ? { configRef } : undefined,
-          revision: "4",
+          record: slotRecord,
+          revision: slotRecord?.revision ?? "0",
           effectiveSelections: [
             {
               capabilityContract: "text.generate",
@@ -79,7 +80,7 @@ beforeEach(() => {
   });
 });
 
-it("uses the captured configuration and preserves Chinese content through the public adapter", async () => {
+it("uses the captured slot selection and preserves Chinese content through the public adapter", async () => {
   const model = await createDyadTextModel();
   expect(model.supportsPdf).toBe(true);
   const result = await generateText({
@@ -88,20 +89,20 @@ it("uses the captured configuration and preserves Chinese content through the pu
     maxRetries: 0,
   });
   expect(result.text).toBe("茶杯计数");
-  expect(turns[0].configuration).toEqual({
-    configRef: "0123456789abcdef0123456789abcdef",
+  expect(turns[0].selection).toEqual({
+    slotId: "main",
     expectedRevision: "4",
   });
   expect(turns[0].messages[0].text).toBe("制作一个计数器");
 });
 
-it("uses a ready default selection without a named configuration", async () => {
-  configRef = undefined;
+it("uses a ready default slot selection without a committed revision", async () => {
+  slotRecord = undefined;
   const model = await createDyadTextModel();
   const result = await generateText({ model, prompt: "你好", maxRetries: 0 });
   expect(result.text).toBe("茶杯计数");
   expect(turns).toHaveLength(1);
-  expect(turns[0].configuration).toBeUndefined();
+  expect(turns[0].selection).toEqual({ slotId: "main" });
 });
 
 it("keeps the original lifetime and never dispatches a later step after invalidation", async () => {
