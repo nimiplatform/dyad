@@ -146,6 +146,9 @@ export const TitleBar = () => {
           <ChatTabs selectedChatId={selectedChatId} />
         </div>
 
+        <div className="no-app-region-drag mr-2 flex shrink-0 items-center">
+          <nimi-status-pill variant="compact" align="end" />
+        </div>
         <SystemResourceIndicator />
         {showWindowControls && <WindowsControls />}
       </div>

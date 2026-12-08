@@ -1,6 +1,6 @@
 @import "@nimiplatform/kit/ui/styles.css";
 @import "@nimiplatform/kit/ui/themes/light.css";
-@import "@nimiplatform/kit/ui/themes/nimi-accent.css";
+@import "@nimiplatform/kit/ui/themes/dark.css";
 @import "tailwindcss";
 @import "tw-animate-css";
 @plugin "@tailwindcss/typography";
@@ -93,6 +93,7 @@ body[data-scroll-locked] .app-region-drag {
   );
 }
 :root {
+  --nimi-shell-tone: light;
   /* Matches TitleBar height — keep TitleBar using this var so main panel clears it exactly */
   --layout-title-bar-offset: 2.25rem;
   /* Set by ScreenshotCaptureBar while it is up, so the sidebar and the main
@@ -151,6 +152,7 @@ body[data-scroll-locked] .app-region-drag {
   --tw-prose-pre-bg: var(--background);
 }
 .dark {
+  --nimi-shell-tone: dark;
   --docs-bg: #121212;
 
   --background-lightest: oklch(0.285 0 0);

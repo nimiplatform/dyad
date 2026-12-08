@@ -29,7 +29,10 @@ export async function findRelevantProjectFiles(query: string, files: ProjectFile
   const signal = caller ? AbortSignal.any([session, caller]) : session;
   async function embed(inputs: string[], purpose: "retrieval-query" | "retrieval-document") {
     signal.throwIfAborted();
-    const result = await services.ai.scenario.execute({ type: "text-embed", inputs, purpose }, { signal });
+    const result = await services.ai.scenario.execute(
+      { type: "text-embed", inputs, purpose },
+      { signal, selection: { slotId: "embed" } },
+    );
     signal.throwIfAborted();
     if (result.output.type !== "text-embed" || !result.output.spaceId || result.output.vectors.length !== inputs.length) {
       throw new Error("The embedding model returned an incomplete result.");

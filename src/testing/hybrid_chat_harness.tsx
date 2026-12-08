@@ -1,5 +1,8 @@
-import { NimiAppSessionProvider } from "@nimiplatform/kit/auth/app";
-import { createNimiAppSession } from "@nimiplatform/kit/core/app-session";
+import {
+  createNimiAppSession,
+  ensureNimiShellMounted,
+} from "@nimiplatform/app-shell/runtime";
+import { DESKTOP_SHELL_BOOTSTRAP } from "@/nimi/runtime";
 import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
@@ -665,6 +668,14 @@ export async function setupHybridChatHarness(
       registerChatStreamHandlers: false,
     });
     const nodeHarness = node;
+    if (!document.getElementById("nimi-shell-bootstrap")) {
+      const bootstrapScript = document.createElement("script");
+      bootstrapScript.id = "nimi-shell-bootstrap";
+      bootstrapScript.type = "application/json";
+      bootstrapScript.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+      (document.head ?? document.documentElement).appendChild(bootstrapScript);
+    }
+    const nimiShell = ensureNimiShellMounted(document);
     // Renderer-business fixtures get a scoped test client. Model execution is
     // tested separately from this presentation context.
     const nimiSession = createNimiAppSession({
@@ -677,13 +688,21 @@ export async function setupHybridChatHarness(
         currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
         aiConfig: {
           get: async () => ({
+            config: null,
+            revision: "1",
             effectiveSelections: [
-              { capabilityContract: "text.generate", state: "ready" },
+              {
+                capabilityContract: "text.generate",
+                state: "ready",
+                resource: null,
+                reasons: [],
+              },
             ],
           }),
         },
       } as unknown as NimiLocalAppClient,
     });
+    nimiShell?.attachSession(nimiSession, { autoStart: false });
     await nimiSession.start();
 
     if (options.testBuild) {
@@ -1049,8 +1068,7 @@ export async function setupHybridChatHarness(
       );
       activePreviewIframeManager = previewIframeManager;
       const result = render(
-        <NimiAppSessionProvider session={nimiSession}>
-          <QueryClientProvider client={queryClient}>
+        <QueryClientProvider client={queryClient}>
             <Provider store={store}>
               <EntityDisposalProvider>
                 <HybridEntityDisposalWiring store={store} />
@@ -1100,8 +1118,7 @@ export async function setupHybridChatHarness(
                 </PreviewErrorFacadeProvider>
               </EntityDisposalProvider>
             </Provider>
-          </QueryClientProvider>
-        </NimiAppSessionProvider>,
+        </QueryClientProvider>,
       );
       return result;
     };
@@ -1700,6 +1717,7 @@ export async function setupHybridChatHarness(
         );
         mcpHttpProcesses.clear();
         nimiSession.dispose();
+        nimiShell?.remove();
         await nodeHarness.dispose();
       } catch (error) {
         teardownError = error;

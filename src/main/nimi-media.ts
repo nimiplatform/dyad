@@ -6,25 +6,32 @@ import {
 import { requireDyadProAccount } from "@/ipc/services/user_budget_service";
 import { captureNimiSession } from "./nimi-session";
 
+const IMAGE_SLOT_ID = "image";
+const TRANSCRIBE_SLOT_ID = "transcribe";
+
 export async function generateDyadImage(prompt: string, caller?: AbortSignal) {
   const { services, signal: lifetime } = captureNimiSession();
   const signal = caller ? AbortSignal.any([caller, lifetime]) : lifetime;
   await requireDyadProAccount(signal);
-  const { job } = await services.ai.scenarioJobs.submit({
-    type: "image-generate",
-    prompt,
-    negativePrompt: "",
-    size: "",
-    aspectRatio: "",
-    quality: "",
-    style: "",
-    referenceImages: [],
-    referenceImageArtifactId: "",
-    mask: "",
-    responseFormat: "",
-  });
+  const slotSelection = { slotId: IMAGE_SLOT_ID } as const;
+  const { job } = await services.ai.scenarioJobs.submit(
+    {
+      type: "image-generate",
+      prompt,
+      negativePrompt: "",
+      size: "",
+      aspectRatio: "",
+      quality: "",
+      style: "",
+    },
+    { selection: slotSelection },
+  );
   const result = await observeRuntimeImageGenerate({
-    runtime: { ai: createNimiLocalAppRuntimeScenarioJobClient(services.ai) },
+    runtime: {
+      ai: createNimiLocalAppRuntimeScenarioJobClient(services.ai, {
+        selection: slotSelection,
+      }),
+    },
     jobId: job.jobId,
     signal,
     cancelSignal: signal,
@@ -50,16 +57,29 @@ export async function generateDyadImage(prompt: string, caller?: AbortSignal) {
 export async function transcribeDyadRecording(audio: Uint8Array) {
   const { services, signal } = captureNimiSession();
   await requireDyadProAccount(signal);
-  const { job } = await services.ai.scenarioJobs.submit({
-    type: "speech-transcribe",
+  const { artifactId } = await services.ai.artifacts.upload({
     mimeType: "audio/wav",
-    language: "",
-    prompt: "",
-    responseFormat: "",
-    audioSource: { type: "bytes", bytes: audio },
+    bytes: audio,
   });
+  signal.throwIfAborted();
+  const slotSelection = { slotId: TRANSCRIBE_SLOT_ID } as const;
+  const { job } = await services.ai.scenarioJobs.submit(
+    {
+      type: "speech-transcribe",
+      mimeType: "audio/wav",
+      language: "",
+      prompt: "",
+      responseFormat: "",
+      inputs: [{ role: "source", ref: { artifactId }, mediaKind: "audio" }],
+    },
+    { selection: slotSelection },
+  );
   const result = await observeRuntimeSpeechTranscribe({
-    runtime: { ai: createNimiLocalAppRuntimeScenarioJobClient(services.ai) },
+    runtime: {
+      ai: createNimiLocalAppRuntimeScenarioJobClient(services.ai, {
+        selection: slotSelection,
+      }),
+    },
     jobId: job.jobId,
     signal,
     cancelSignal: signal,

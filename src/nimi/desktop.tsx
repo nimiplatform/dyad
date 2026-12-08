@@ -3,47 +3,47 @@ import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { NimiThemeProvider, TooltipProvider } from "@nimiplatform/kit/ui";
 import { NimiAppChrome } from "@nimiplatform/kit/ui/app-chrome";
-import {
-  NimiAppAccessGate,
-  NimiAppSessionProvider,
-} from "@nimiplatform/kit/auth/app";
-import { createDesktopNimiAppSession } from "@nimiplatform/kit/auth/app/desktop";
-import { installNimiShellRuntimeBridge } from "@nimiplatform/kit/shell/renderer/bridge";
 import metadata from "../../package.json";
+import { initNimiDesktopShell, useNimiDesktopSnapshot } from "./runtime";
 
-installNimiShellRuntimeBridge();
-const session = createDesktopNimiAppSession();
+initNimiDesktopShell();
+
 const Workspace = lazy(() => import("../renderer"));
 const root = createRoot(document.getElementById("root")!);
 const language = navigator.language.startsWith("zh") ? "zh" : "en";
-root.render(
-  <StrictMode>
-    <NimiThemeProvider accentPack="nimi-accent">
+
+function DesktopShellHost() {
+  const snapshot = useNimiDesktopSnapshot();
+  const connected = snapshot.runtime.status === "connected";
+  return (
+    <NimiThemeProvider>
       <TooltipProvider>
-        <NimiAppSessionProvider session={session}>
-          <div className="flex h-full min-h-0 flex-col">
-            <NimiAppChrome
-              metadata={{ name: "Dyad", version: metadata.version }}
-              locale={language}
-            />
-            <div className="relative min-h-0 flex-1">
-              <NimiAppAccessGate title="Dyad" language={language}>
-                {() => (
-                  <Suspense>
-                    <Workspace />
-                  </Suspense>
-                )}
-              </NimiAppAccessGate>
-            </div>
+        <div className="flex h-full min-h-0 flex-col">
+          <NimiAppChrome
+            metadata={{ name: "Dyad", version: metadata.version }}
+            locale={language}
+          />
+          <div className="relative min-h-0 flex-1">
+            {connected ? (
+              <Suspense>
+                <Workspace />
+              </Suspense>
+            ) : null}
           </div>
-        </NimiAppSessionProvider>
+        </div>
       </TooltipProvider>
     </NimiThemeProvider>
+  );
+}
+
+root.render(
+  <StrictMode>
+    <DesktopShellHost />
   </StrictMode>,
 );
-void session.start();
-if (import.meta.hot)
+
+if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    session.dispose();
     root.unmount();
   });
+}

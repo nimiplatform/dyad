@@ -5,36 +5,54 @@ import type {
 import { createNimiLocalAppVercelLanguageModel } from "@nimiplatform/sdk-adapter-vercel-ai";
 import { captureNimiSession } from "./nimi-session";
 
+export const DYAD_TEXT_SLOT_ID = "main";
+
 export async function createDyadTextModel(): Promise<
   LanguageModelV4 & { readonly supportsPdf: boolean }
 > {
   const { services, signal } = captureNimiSession();
-  const config = await services.aiConfig.get({ includeRecords: true });
+  const config = await services.aiConfig.get({
+    slotId: DYAD_TEXT_SLOT_ID,
+    includeRecords: true,
+  });
   signal.throwIfAborted();
   const selection = config.effectiveSelections.find(
     (s) => s.capabilityContract === "text.generate",
   );
-  if (selection?.state !== "ready") throw new Error("Choose an available text generation model in Dyad Model settings.");
+  if (selection?.state !== "ready") {
+    throw new Error(
+      "Choose an available text generation model in Dyad Model settings.",
+    );
+  }
   const resource = selection.resource;
   const supportsPdf =
-    (resource?.oneofKind === "cloud"
+    resource?.oneofKind === "cloud"
       ? resource.cloud.target.supportedFeatures.includes("input.pdf")
       : resource?.oneofKind === "local"
         ? resource.local.configuredFeatures.includes("input.pdf")
         : resource?.oneofKind === "external" &&
-          resource.external.target.supportedFeatures.includes("input.pdf"));
+          resource.external.target.supportedFeatures.includes("input.pdf");
+  const expectedRevision = config.record?.revision || config.revision;
+  const hasCommittedRevision =
+    Boolean(config.record) &&
+    typeof expectedRevision === "string" &&
+    /^[1-9][0-9]*$/u.test(expectedRevision);
   const adapter = createNimiLocalAppVercelLanguageModel({
     ai: services.ai,
-    configuration: config.record && {
-      configRef: config.record.configRef,
-      expectedRevision: config.revision,
-      ...(resource?.oneofKind === "local" && selection?.localLoadoutRevision
-        ? {
-            expectedLocalLoadoutRef: resource.local.loadoutRef,
-            expectedLocalLoadoutRevision: selection.localLoadoutRevision,
-          }
-        : {}),
-    },
+    slotId: DYAD_TEXT_SLOT_ID,
+    ...(hasCommittedRevision
+      ? {
+          selection: {
+            expectedRevision,
+            ...(resource?.oneofKind === "local" && selection.localLoadoutRevision
+              ? {
+                  expectedLocalLoadoutRef: resource.local.loadoutRef,
+                  expectedLocalLoadoutRevision: selection.localLoadoutRevision,
+                }
+              : {}),
+          },
+        }
+      : {}),
   });
   function forTurn(
     options: LanguageModelV4CallOptions,

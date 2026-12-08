@@ -1,56 +1,66 @@
-import { useState } from "react";
-import { AppModelConfigSurface } from "@nimiplatform/kit/features/model-config";
-import { useNimiAppSession } from "@nimiplatform/kit/auth/app";
-
-export function DyadModelSettings({ onClose }: { onClose?: () => void } = {}) {
-  const { snapshot } = useNimiAppSession();
-  const [open, setOpen] = useState(false);
+export function DyadModelSettings({
+  variant = "compact",
+}: {
+  variant?: "compact" | "all";
+} = {}) {
   const language = navigator.language.startsWith("zh") ? "zh" : "en";
-  const label = language === "zh" ? "模型设置" : "Model settings";
+  if (variant === "compact") {
+    return <nimi-model-pill slot-id="main" />;
+  }
   return (
-    <>
-      <button
-        type="button"
-        disabled={snapshot.runtime.status !== "connected"}
-        className="rounded-md border px-3 py-1 text-sm"
-        onClick={() => setOpen(true)}
-      >
-        {label}
-      </button>
-      {open && (
-        <section
-          role="region"
-          aria-label={label}
-          className="fixed inset-x-4 top-[8vh] z-40 mx-auto max-h-[84dvh] w-[min(52rem,94vw)] overflow-auto rounded-xl border bg-background p-5 text-foreground shadow-lg"
-        >
-          <header className="mb-4 flex items-center justify-between">
-            <h2>{label}</h2>
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onClose?.();
-              }}
-            >
-              {language === "zh" ? "完成" : "Done"}
-            </button>
-          </header>
-          {open && snapshot.runtime.status === "connected" && (
-            <AppModelConfigSurface
-              scope={snapshot.runtime.scope}
-              appId="io.github.nimiplatform.dyad"
-              language={language}
-              capabilityContracts={[
-                "text.generate",
-                "text.embed",
-                "image.generate",
-                "audio.transcribe",
-              ]}
-              contentLayer="dialog"
-            />
-          )}
-        </section>
-      )}
-    </>
+    <div className="space-y-3" data-testid="dyad-model-settings">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <div>
+          <div className="text-sm font-medium text-foreground">
+            {language === "zh" ? "对话与代码生成" : "Chat & Code Generation"}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {language === "zh"
+              ? "在对话中规划、生成并修改应用代码。"
+              : "Build, plan, and revise applications in Dyad chat."}
+          </p>
+        </div>
+        <nimi-model-pill slot-id="main" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <div>
+          <div className="text-sm font-medium text-foreground">
+            {language === "zh" ? "代码语义搜索" : "Semantic Code Search"}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {language === "zh"
+              ? "使用嵌入模型检索相关项目文件。"
+              : "Rank eligible project files with an embedding model."}
+          </p>
+        </div>
+        <nimi-model-pill slot-id="embed" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <div>
+          <div className="text-sm font-medium text-foreground">
+            {language === "zh" ? "图片生成" : "Image Generation"}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {language === "zh"
+              ? "为应用项目生成图片资源。"
+              : "Generate image assets for Dyad projects."}
+          </p>
+        </div>
+        <nimi-model-pill slot-id="image" />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
+        <div>
+          <div className="text-sm font-medium text-foreground">
+            {language === "zh" ? "语音转写" : "Voice Dictation"}
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {language === "zh"
+              ? "将录制的语音需求转写为文字。"
+              : "Transcribe recorded voice prompts into text."}
+          </p>
+        </div>
+        <nimi-model-pill slot-id="transcribe" />
+      </div>
+    </div>
   );
 }

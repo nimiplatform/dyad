@@ -1,18 +1,34 @@
-import { useQuery } from "@tanstack/react-query";
-import { useNimiAppSession } from "@nimiplatform/kit/auth/app";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  subscribeNimiSlotChange,
+  useNimiDesktopSnapshot,
+} from "@/nimi/runtime";
 import type { LanguageModelProvider } from "@/ipc/types";
 
 export function useLanguageModelProviders() {
-  const { snapshot } = useNimiAppSession();
+  const snapshot = useNimiDesktopSnapshot();
+  const queryClient = useQueryClient();
   const scope =
     snapshot.runtime.status === "connected" ? snapshot.runtime.scope : null;
+
+  useEffect(
+    () =>
+      subscribeNimiSlotChange(() => {
+        void queryClient.invalidateQueries({
+          queryKey: ["dyad-model-availability"],
+        });
+      }),
+    [queryClient],
+  );
+
   const query = useQuery({
     queryKey: ["dyad-model-availability", scope?.viewKey],
     enabled: !!scope,
     staleTime: 0,
     queryFn: async () => {
       if (!scope) throw new Error("Connect to Nimi Home.");
-      const config = await scope.client.aiConfig.get();
+      const config = await scope.client.aiConfig.get({ slotId: "main" });
       scope.signal.throwIfAborted();
       return config.effectiveSelections.some(
         (s) => s.capabilityContract === "text.generate" && s.state === "ready",

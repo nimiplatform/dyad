@@ -47,8 +47,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { AppModelConfigSurface } from "@nimiplatform/kit/features/model-config";
-import { useNimiAppSession } from "@nimiplatform/kit/auth/app";
+import {
+  openDyadModelDrawer,
+  subscribeNimiSlotChange,
+  useNimiDesktopSnapshot,
+} from "@/nimi/runtime";
 import {
   createFirstPromptCommandRunner,
   getRequestedChatModeForFirstPrompt,
@@ -100,7 +103,7 @@ export function FirstPromptProvider({
   idSource: IdSource;
   settleDelayMs: number;
 }) {
-  const { snapshot: nimi } = useNimiAppSession();
+  const nimi = useNimiDesktopSnapshot();
   const store = useStore();
   const navigate = useNavigate();
   const pathname = useRouterState({
@@ -376,60 +379,77 @@ export function FirstPromptProvider({
     }
   }, [controller, pathname]);
 
+  useEffect(
+    () =>
+      subscribeNimiSlotChange(() => {
+        void queryClient.invalidateQueries({
+          queryKey: ["dyad-model-availability"],
+        });
+      }),
+    [queryClient],
+  );
+
   return (
     <FirstPromptContext.Provider
       value={{ controller, resumeAfterProviderConfigured }}
     >
       {children}
       <Dialog
+        modal={false}
         open={isSetupDialogOpen}
         onOpenChange={(open) => {
           setIsSetupDialogOpen(open);
           if (!open) controller.send({ type: "SETUP_DISMISSED" });
         }}
       >
-        <DialogContent className="p-0 sm:max-w-2xl">
-          <DialogHeader className="sr-only">
+        <DialogContent className="p-0 sm:max-w-lg">
+          <DialogHeader className="px-5 pt-5">
             <DialogTitle>
               {hasConfiguredProvider
                 ? "Manage AI setup"
-                : "You're almost ready to build"}
+                : "Choose a text model to start building"}
             </DialogTitle>
             <DialogDescription>
               {hasConfiguredProvider
-                ? "Change how Dyad accesses AI."
-                : "Choose how Dyad should access AI before generating your app."}
+                ? "Change the text model Dyad uses for chat and code generation."
+                : "Select a text generation model in Nimi before generating your app."}
             </DialogDescription>
           </DialogHeader>
           {nimi.runtime.status === "connected" && (
-            <div className="max-h-[80vh] overflow-auto p-5">
-              <AppModelConfigSurface
-                scope={nimi.runtime.scope}
-                appId="io.github.nimiplatform.dyad"
-                capabilityContracts={["text.generate"]}
-                contentLayer="dialog"
-              />
-              <button
-                type="button"
-                className="mt-3 rounded border px-3 py-1"
-                onClick={async () => {
-                  await queryClient.invalidateQueries({
-                    queryKey: ["dyad-model-availability"],
-                  });
-                  if (
-                    queryClient.getQueryData([
-                      "dyad-model-availability",
-                      nimi.runtime.status === "connected" &&
-                        nimi.runtime.scope.viewKey,
-                    ]) === true
-                  ) {
-                    setIsSetupDialogOpen(false);
-                    resumeAfterProviderConfigured();
-                  }
-                }}
-              >
-                Continue with this configuration
-              </button>
+            <div className="space-y-4 p-5 pt-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <nimi-model-pill slot-id="main" />
+                <button
+                  type="button"
+                  className="rounded-md border px-3 py-1.5 text-sm"
+                  onClick={() => openDyadModelDrawer("main")}
+                >
+                  Open model settings
+                </button>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                  onClick={async () => {
+                    await queryClient.invalidateQueries({
+                      queryKey: ["dyad-model-availability"],
+                    });
+                    if (
+                      queryClient.getQueryData([
+                        "dyad-model-availability",
+                        nimi.runtime.status === "connected" &&
+                          nimi.runtime.scope.viewKey,
+                      ]) === true
+                    ) {
+                      setIsSetupDialogOpen(false);
+                      resumeAfterProviderConfigured();
+                    }
+                  }}
+                >
+                  Continue with this configuration
+                </button>
+              </div>
             </div>
           )}
         </DialogContent>

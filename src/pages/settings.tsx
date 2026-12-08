@@ -149,9 +149,9 @@ export default function SettingsPage() {
           <SettingsSection
             id={SECTION_IDS.providers}
             title="Models"
-            description="Choose the models Dyad uses for chat, images, and dictation."
+            description="Choose the models Dyad uses for chat, semantic code search, images, and dictation."
           >
-            <DesktopModelSettings />
+            <DesktopModelSettings variant="all" />
           </SettingsSection>
 
           <SettingsSection
