@@ -1,7 +1,19 @@
+import { readFileSync } from "node:fs";
 import { configDefaults, defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { availableParallelism } from "node:os";
 import { resolve } from "path";
+import {
+  parseAppManifestV2,
+  projectShellBootstrapFromManifest,
+} from "@nimiplatform/app-tools/vite";
+
+const dyadShellBootstrap = projectShellBootstrapFromManifest(
+  parseAppManifestV2(
+    readFileSync(resolve(__dirname, "nimi.app.yaml"), "utf8"),
+  ),
+  { carrier: "native" },
+);
 
 const noisyConsolePatterns = [
   // Retry/flakiness logs from test utilities
@@ -35,6 +47,9 @@ const hybridIntegrationTests = ["src/**/*.integration.test.{ts,tsx}"];
 const maxTestWorkers = Math.max(1, Math.min(4, availableParallelism() - 1));
 
 export default defineConfig({
+  define: {
+    __NIMI_APP_SHELL_BOOTSTRAP__: JSON.stringify(dyadShellBootstrap),
+  },
   plugins: [react()],
   test: {
     globals: true,

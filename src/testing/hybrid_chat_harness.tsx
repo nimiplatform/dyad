@@ -2,7 +2,7 @@ import {
   createNimiAppSession,
   ensureNimiShellMounted,
 } from "@nimiplatform/app-shell/runtime";
-import { DESKTOP_SHELL_BOOTSTRAP } from "@/nimi/runtime";
+import { getDesktopShellBootstrap } from "@/nimi/runtime";
 import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
@@ -672,7 +672,7 @@ export async function setupHybridChatHarness(
       const bootstrapScript = document.createElement("script");
       bootstrapScript.id = "nimi-shell-bootstrap";
       bootstrapScript.type = "application/json";
-      bootstrapScript.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+      bootstrapScript.textContent = JSON.stringify(getDesktopShellBootstrap());
       (document.head ?? document.documentElement).appendChild(bootstrapScript);
     }
     const nimiShell = ensureNimiShellMounted(document);

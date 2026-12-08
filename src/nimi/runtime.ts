@@ -4,55 +4,28 @@ import {
   getNimiShell,
   type NimiAppScope,
   type NimiAppSessionSnapshot,
-  type NimiDeclaredAiSlot,
   type NimiShellBootstrap,
   type NimiShellElement,
 } from "@nimiplatform/app-shell/runtime";
 import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
 
-export const DYAD_APP_ID = "io.github.nimiplatform.dyad";
-
 export type DyadAiSlotId = "main" | "embed" | "image" | "transcribe";
 
-export const DYAD_AI_SLOTS: readonly NimiDeclaredAiSlot[] = Object.freeze([
-  {
-    slotId: "main",
-    capabilityContract: "text.generate",
-    label: "Text Model",
-    description: "Build, plan, and revise applications in Dyad chat.",
-    required: true,
-  },
-  {
-    slotId: "embed",
-    capabilityContract: "text.embed",
-    label: "Code Search Embeddings",
-    description: "Rank eligible project files for semantic code search.",
-    required: false,
-  },
-  {
-    slotId: "image",
-    capabilityContract: "image.generate",
-    label: "Image Model",
-    description: "Generate image assets for Dyad projects.",
-    required: false,
-  },
-  {
-    slotId: "transcribe",
-    capabilityContract: "audio.transcribe",
-    label: "Voice Dictation",
-    description: "Transcribe recorded voice prompts into text.",
-    required: false,
-  },
-]);
-
-export const DESKTOP_SHELL_BOOTSTRAP: NimiShellBootstrap = Object.freeze({
-  appId: DYAD_APP_ID,
-  displayName: "Dyad",
-  surfaceTone: "auto",
-  accessMode: "auth-required",
-  carrier: "native",
-  aiSlots: DYAD_AI_SLOTS,
-});
+export function getDesktopShellBootstrap(): NimiShellBootstrap {
+  const projected =
+    typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== "undefined"
+      ? __NIMI_APP_SHELL_BOOTSTRAP__
+      : undefined;
+  if (!projected) {
+    throw new Error(
+      "Missing build-time __NIMI_APP_SHELL_BOOTSTRAP__ projected from nimi.app.yaml.",
+    );
+  }
+  return Object.freeze({
+    ...projected,
+    carrier: projected.carrier ?? "native",
+  });
+}
 
 const DISCONNECTED_SNAPSHOT: NimiAppSessionSnapshot = Object.freeze({
   identity: { status: "signed-out" as const },
@@ -71,7 +44,7 @@ export function initNimiDesktopShell(): NimiShellElement | null {
     const script = document.createElement("script");
     script.id = "nimi-shell-bootstrap";
     script.type = "application/json";
-    script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+    script.textContent = JSON.stringify(getDesktopShellBootstrap());
     (document.head ?? document.documentElement).appendChild(script);
   }
   const shell = ensureNimiShellMounted(document);
