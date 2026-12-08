@@ -1,4 +1,5 @@
 import { build as bundle } from "esbuild";
+import { execFileSync } from "node:child_process";
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -16,6 +17,10 @@ if (production && (!nativeTarget || (target && target !== nativeTarget))) {
   throw new Error(
     `Build ${target ?? "the native app"} on its matching host. Dyad bundles native SQLite, terminal, Git, and Nimi modules.`,
   );
+}
+// Windows x64 uses the SQLite and PTY binaries supplied by the installed packages.
+if (!production && nativeTarget !== "windows-x86_64") {
+  execFileSync("electron-rebuild", ["--only", "better-sqlite3,node-pty"], { stdio: "inherit" });
 }
 await mkdir("dist-electron", { recursive: true });
 await bundle({
