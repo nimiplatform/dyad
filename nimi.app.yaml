@@ -1,32 +1,41 @@
-manifest_role: submitted-input
-profile: standalone
+schema_version: 2
 app_id: io.github.nimiplatform.dyad
-public_slug: dyad
-display_name: Dyad
-version: 1.25.0-beta.1.nimi.5
+profile: standalone
+manifest_role: submitted-input
+carriers:
+  - native
+locales:
+  en:
+    display_name: Dyad
+    summary: Build, preview, and revise applications in a local Git workspace.
+  zh:
+    display_name: Dyad
+    summary: 在本地 Git 工作区中生成、检查代码并实时预览应用。
+surface_tone: auto
 app_access:
   - runtime.consume
-  - integration.provide
   - integration.consume
-capability_contract_refs:
-  - text.generate
-  - text.embed
-  - image.generate
-  - audio.transcribe
-required_standardized_feature_refs: []
-local_development:
-  electron:
-    renderer_origin: http://127.0.0.1:1478
-    host_source_directory: src
-  web:
-    command: pnpm run dev:web-renderer
-    origin: https://dyad.localhost:4496
-    redirect_uri: https://dyad.localhost:4496/
-    client_id: io.github.nimiplatform.dyad.web.dev
-    local:
-      origin: https://dyad.localhost:4496
-      redirect_uri: https://dyad.localhost:4496/
-      client_id: io.github.nimiplatform.dyad.web.dev.local
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Text Model
+    description: Build, plan, and revise applications in Dyad chat.
+    required: true
+  - slot_id: embed
+    capability_contract: text.embed
+    label: Code Search Embeddings
+    description: Rank eligible project files for semantic code search.
+    required: false
+  - slot_id: image
+    capability_contract: image.generate
+    label: Image Model
+    description: Generate image assets for Dyad projects.
+    required: false
+  - slot_id: transcribe
+    capability_contract: audio.transcribe
+    label: Voice Dictation
+    description: Transcribe recorded voice prompts into text.
+    required: false
 storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
@@ -36,6 +45,18 @@ storage_policy:
     - path_pattern: ~/dyad-apps/ or a project folder selected by the user
       purpose: Application source, dependencies, Git revisions, and attachments
       expected_size_band: A few MB to several GB per project
+build:
+  test_command: pnpm run test
+  build_command: pnpm run build:electron:production
+  targets:
+    macos-aarch64:
+      build_command: pnpm run build:electron:macos
+      payload_path: out/dyad-darwin-arm64
+      runtime_entry: payload/dyad.app/Contents/MacOS/dyad
+    windows-x86_64:
+      build_command: pnpm run build:electron:windows
+      payload_path: out/dyad-win32-x64
+      runtime_entry: payload/dyad.exe
 safety_profile:
   intended_audience: general
   content_descriptors: []
@@ -65,9 +86,12 @@ safety_profile:
     commercial_features: [subscription]
     sensitive_data_categories: []
   high_impact_decision_uses: []
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:1478
+    host_source_directory: src
 metadata:
   author: Will Chen, Dyad Tech, Inc. and Dyad contributors
-  summary: Build, preview, and revise applications in a local Git workspace.
   icon: assets/nimi-icon.png
   homepage_url: https://github.com/nimiplatform/dyad
   support_url: https://github.com/nimiplatform/dyad/issues
@@ -80,9 +104,7 @@ metadata:
     brand: { accent_color: '#795CCA', surface_tone: light }
     locales:
       en:
-        display_name: Dyad
         tagline: Build an app in a local workspace.
-        summary: Describe a project, review its blueprint, and inspect the source and preview on your PC.
         highlights:
           - id: start
             title: Start with an idea
@@ -93,9 +115,7 @@ metadata:
             description: Test the generated interface alongside the files that changed.
             showcase_id: preview
       zh:
-        display_name: Dyad
         tagline: 在自己的电脑上搭建应用。
-        summary: 描述想做的项目，审阅方案，并在本机工作区查看源代码和预览。
         introduction_file: NIMI_APP.zh.md
         highlights:
           - id: start
@@ -111,9 +131,9 @@ metadata:
         default: assets/storefront/capsule.png
         alt: { en: Dyad name and purple app mark, zh: Dyad 应用名称与紫色图标 }
       hero_banner:
-        default: assets/storefront/hero.png
-        focal_point: { x: 0.65, y: 0.5 }
-        alt: { en: Dyad desktop workspace for starting an app, zh: Dyad 桌面应用的新建项目界面 }
+        default: assets/storefront/hero-tiles.png
+        focal_point: { x: 0.76, y: 0.5 }
+        alt: { en: Purple Dyad mark on layered tiles, zh: 叠放的紫色方块上显示 Dyad 图标 }
       showcase:
         - id: workspace
           kind: poster
@@ -129,5 +149,5 @@ metadata:
           is_fictional_sample: true
           default: assets/storefront/preview.png
           title: { en: Try the live preview, zh: 操作实时预览 }
-          caption: { en: The generated tea counter after clicking its button in Dyad., zh: 在 Dyad 预览中点击按钮后生成的茶杯计数示例显示为一杯。 }
-          alt: { en: The counter reads one beside the chat and changed files., zh: 对话和修改文件旁的预览显示茶杯数为一。 }
+          caption: { en: Clicking Add in Wave Counter updates the preview beside the four changed files., zh: 点击 Wave Counter 的 Add 后计数变为 1，旁边列出本次生成修改的四个文件。 }
+          alt: { en: Wave Counter displays one in the desktop preview., zh: 桌面预览显示 Wave Counter 的计数为 1。 }
