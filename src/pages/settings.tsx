@@ -1,7 +1,7 @@
 import { ShellExperimentSwitch } from "@/components/ShellExperimentSwitch";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTheme } from "../contexts/ThemeContext";
-import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
+import { Link } from "@tanstack/react-router";
 import ConfirmationDialog from "@/components/ConfirmationDialog";
 import { ipc } from "@/ipc/types";
 import { showSuccess, showError } from "@/lib/toast";
@@ -137,7 +137,7 @@ export default function SettingsPage() {
             Settings
           </h1>
           <p className={cn("mt-1", hint)}>
-            Manage your preferences, providers, and integrations.
+            Manage your preferences, subscription, and integrations.
           </p>
         </header>
 
@@ -148,10 +148,16 @@ export default function SettingsPage() {
 
           <SettingsSection
             id={SECTION_IDS.providers}
-            title="Models"
-            description="Choose the models Dyad uses for chat, semantic code search, images, and dictation."
+            title="Dyad Pro"
+            description="Manage your Dyad subscription here. Use the Nimi side button to choose models for chat, code search, images, and dictation."
           >
-            <DesktopModelSettings variant="all" />
+            <Link
+              to="/providers/$provider"
+              params={{ provider: "auto" }}
+              className="text-sm underline underline-offset-4"
+            >
+              Manage Dyad Pro
+            </Link>
           </SettingsSection>
 
           <SettingsSection

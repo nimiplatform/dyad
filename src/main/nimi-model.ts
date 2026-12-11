@@ -21,7 +21,7 @@ export async function createDyadTextModel(): Promise<
   );
   if (selection?.state !== "ready") {
     throw new Error(
-      "Choose an available text generation model in Dyad Model settings.",
+      "Choose an available text generation model using the Nimi side button.",
     );
   }
   const resource = selection.resource;

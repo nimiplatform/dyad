@@ -1,6 +1,6 @@
-import { createRoute } from "@tanstack/react-router";
+import { createRoute, Navigate } from "@tanstack/react-router";
 import { rootRoute } from "@/routes/root";
-import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
+import { ProviderSettingsPage } from "@/components/settings/ProviderSettingsPage";
 
 interface ProviderSettingsParams {
   provider: string;
@@ -15,10 +15,9 @@ export const providerSettingsRoute = createRoute({
     }),
   },
   component: function ProviderSettingsRouteComponent() {
-    return (
-      <div className="mx-auto max-w-3xl p-6">
-        <DesktopModelSettings variant="all" />
-      </div>
-    );
+    const { provider } = providerSettingsRoute.useParams();
+    if (provider !== "auto") return <Navigate to="/settings" replace />;
+
+    return <ProviderSettingsPage provider={provider} />;
   },
 });

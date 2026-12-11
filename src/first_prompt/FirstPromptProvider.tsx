@@ -49,7 +49,6 @@ import {
 } from "@/components/ui/dialog";
 import {
   openDyadModelDrawer,
-  subscribeNimiSlotChange,
   useNimiDesktopSnapshot,
 } from "@/nimi/runtime";
 import {
@@ -379,16 +378,6 @@ export function FirstPromptProvider({
     }
   }, [controller, pathname]);
 
-  useEffect(
-    () =>
-      subscribeNimiSlotChange(() => {
-        void queryClient.invalidateQueries({
-          queryKey: ["dyad-model-availability"],
-        });
-      }),
-    [queryClient],
-  );
-
   return (
     <FirstPromptContext.Provider
       value={{ controller, resumeAfterProviderConfigured }}
@@ -405,51 +394,30 @@ export function FirstPromptProvider({
         <DialogContent className="p-0 sm:max-w-lg">
           <DialogHeader className="px-5 pt-5">
             <DialogTitle>
-              {hasConfiguredProvider
-                ? "Manage AI setup"
-                : "Choose a text model to start building"}
+              {hasConfiguredProvider ? "Ready to build" : "Choose a chat model"}
             </DialogTitle>
             <DialogDescription>
               {hasConfiguredProvider
-                ? "Change the text model Dyad uses for chat and code generation."
-                : "Select a text generation model in Nimi before generating your app."}
+                ? "Continue with your saved prompt."
+                : "Your prompt is saved. Choose a model to start building."}
             </DialogDescription>
           </DialogHeader>
           {nimi.runtime.status === "connected" && (
-            <div className="space-y-4 p-5 pt-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <nimi-model-pill slot-id="main" />
-                <button
-                  type="button"
-                  className="rounded-md border px-3 py-1.5 text-sm"
-                  onClick={() => openDyadModelDrawer("main")}
-                >
-                  Open model settings
-                </button>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  className="rounded-md border px-3 py-1.5 text-sm font-medium"
-                  onClick={async () => {
-                    await queryClient.invalidateQueries({
-                      queryKey: ["dyad-model-availability"],
-                    });
-                    if (
-                      queryClient.getQueryData([
-                        "dyad-model-availability",
-                        nimi.runtime.status === "connected" &&
-                          nimi.runtime.scope.viewKey,
-                      ]) === true
-                    ) {
-                      setIsSetupDialogOpen(false);
-                      resumeAfterProviderConfigured();
-                    }
-                  }}
-                >
-                  Continue with this configuration
-                </button>
-              </div>
+            <div className="flex justify-end p-5 pt-3">
+              <button
+                type="button"
+                className="rounded-md border px-3 py-1.5 text-sm font-medium"
+                onClick={() => {
+                  if (!hasConfiguredProvider) {
+                    openDyadModelDrawer("main");
+                    return;
+                  }
+                  setIsSetupDialogOpen(false);
+                  resumeAfterProviderConfigured();
+                }}
+              >
+                {hasConfiguredProvider ? "Continue" : "Choose model"}
+              </button>
             </div>
           )}
         </DialogContent>

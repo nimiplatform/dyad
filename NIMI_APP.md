@@ -4,11 +4,11 @@ Build an app on your PC by describing it in a chat. Review the proposed design, 
 
 ## Start a project
 
-1. Open Dyad from Nimi Home. Select a text generation model from the model switcher in the composer or in **Settings → Models**. You can use a local model on your PC or a cloud connection configured in Home.
+1. Open Dyad from Nimi Home. Choose a chat model using the Nimi button at the edge of the window. You can use a local model on your PC or a cloud connection configured in Home.
 2. Describe what you want to build, or use **Import App** to work on an existing project. If Dyad asks a planning question, answer it before approving the blueprint.
 3. Try the generated interface in **Preview**. Use **Code** to inspect it, then describe your next change in the same chat.
 
-Image creation, voice transcription, and semantic code search have separate model slots in **Settings → Models**. Semantic search sends the eligible project files to the configured embedding model. For web search, open Jev Search on your PC, configure its search service there, and grant Dyad access in Nimi Home. Search results return to the model selected in Dyad. Dyad Pro features retain their upstream subscription requirements. PDF input requires a Runtime and model that accept original PDF documents. A local text model can build an app without supporting PDF input.
+Use the same side button to select models for images, dictation and semantic code search. Open **Settings → Dyad Pro** to manage your subscription. Semantic search sends the eligible project files to the configured embedding model. For web search, open Jev Search on your PC, configure its search service there, and grant Dyad access in Nimi Home. Search results return to the model selected in Dyad. Dyad Pro features retain their upstream subscription requirements. PDF input requires a Runtime and model that accept original PDF documents. A local text model can build an app without supporting PDF input.
 
 ## Projects and data
 

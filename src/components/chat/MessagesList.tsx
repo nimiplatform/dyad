@@ -14,7 +14,7 @@ import {
   CHAT_SCROLL_RESTORE_EVENT,
   type ChatScrollRestorePosition,
 } from "./scroll/restore";
-import { DesktopModelSettings } from "@/nimi/desktop-model-settings";
+import { openDyadModelDrawer } from "@/nimi/runtime";
 
 import { useStreamChat } from "@/hooks/useStreamChat";
 import { useDisplayedChatMessages } from "@/hooks/useChatStream";
@@ -681,7 +681,11 @@ export const MessagesList = forwardRef<HTMLDivElement, MessagesListProps>(
     }, []);
 
     const renderSetupBanner = useCallback(() =>
-      !checkingModel && !isAnyProviderSetup() ? <DesktopModelSettings /> : null,
+      !checkingModel && !isAnyProviderSetup() ? (
+        <Button variant="outline" size="sm" onClick={() => openDyadModelDrawer("main")}>
+          Choose a chat model
+        </Button>
+      ) : null,
       [checkingModel, isAnyProviderSetup],
     );
 
