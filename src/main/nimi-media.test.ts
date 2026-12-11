@@ -42,7 +42,7 @@ beforeEach(() => {
           subscribe: vi.fn(),
           cancel: vi.fn(),
         },
-        artifacts: { upload, read },
+        artifacts: { uploadStream: upload, read },
       },
     },
   });
@@ -78,7 +78,7 @@ it("uploads audio bytes as an artifact and submits speech transcription to the t
   });
   const wav = new Uint8Array([82, 73, 70, 70]);
   const text = await transcribeDyadRecording(wav);
-  expect(upload).toHaveBeenCalledWith({ mimeType: "audio/wav", bytes: wav });
+  expect(upload).toHaveBeenCalledWith({ mimeType: "audio/wav", body: wav, signal: lifetime.signal });
   expect(submit).toHaveBeenCalledWith(
     {
       type: "speech-transcribe",

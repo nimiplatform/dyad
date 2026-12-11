@@ -116,7 +116,6 @@ metadata:
             showcase_id: preview
       zh:
         tagline: 在自己的电脑上搭建应用。
-        introduction_file: NIMI_APP.zh.md
         highlights:
           - id: start
             title: 从想法开始

@@ -29,7 +29,7 @@
     "rebuild:keychain-reader": "node scripts/rebuild-keychain-reader.mjs",
     "verify-release": "node scripts/verify-release-assets.js",
     "ts": "npm run ts:main && npm run ts:workers",
-    "ts:main": "npx tsgo -p tsconfig.app.json --noEmit --incremental",
+    "ts:main": "tsgo -p tsconfig.app.json --noEmit --incremental",
     "ts:workers": "npm run ts:workers:code-explorer && npm run ts:workers:supabase-dependency-analysis",
     "ts:workers:code-explorer": "node node_modules/typescript/bin/tsc -p workers/code_explorer/tsconfig.json --noEmit --incremental",
     "ts:workers:supabase-dependency-analysis": "node node_modules/typescript/bin/tsc -p workers/supabase_dependency_analysis/tsconfig.json --noEmit --incremental",
@@ -96,10 +96,10 @@
     "@monaco-editor/react": "^4.7.0-rc.0",
     "@neondatabase/api-client": "2.7.1",
     "@neondatabase/serverless": "^1.0.1",
-    "@nimiplatform/app-shell": "^0.24.0-rc.32",
-    "@nimiplatform/kit": "^0.24.0-rc.32",
-    "@nimiplatform/sdk": "^0.24.0-rc.20",
-    "@nimiplatform/sdk-adapter-vercel-ai": "^0.8.0-rc.9",
+    "@nimiplatform/app-shell": "^0.25.0-rc.1",
+    "@nimiplatform/kit": "^0.25.0-rc.2",
+    "@nimiplatform/sdk": "^0.25.0-rc.1",
+    "@nimiplatform/sdk-adapter-vercel-ai": "^0.9.0-rc.1",
     "@rollup/plugin-commonjs": "^28.0.3",
     "@tailwindcss/typography": "^0.5.16",
     "@tailwindcss/vite": "^4.3.5",
@@ -193,7 +193,7 @@
     "@electron-forge/publisher-github": "^7.11.2",
     "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "3.7.2",
-    "@nimiplatform/app-tools": "^0.16.0-rc.37",
+    "@nimiplatform/app-tools": "^0.16.0-rc.43",
     "@nimiplatform/nimi-coding": "0.7.1",
     "@playwright/test": "^1.58.2",
     "@storybook/addon-essentials": "^8.6.14",
@@ -220,7 +220,7 @@
     "babel-plugin-react-compiler": "^1.0.0",
     "cross-env": "^7.0.3",
     "drizzle-kit": "^0.30.6",
-    "electron": "^45.4.1",
+    "electron": "45.7.0",
     "esbuild": "^0.25.9",
     "eslint": "^8.57.1",
     "eslint-plugin-import": "^2.31.0",
@@ -237,9 +237,9 @@
     "vitest": "^3.1.1"
   },
   "engines": {
-    "node": ">=24 <26"
+    "node": ">=24.24.0 <25.0.0"
   },
   "productName": "dyad",
-  "packageManager": "pnpm@10.34.7",
+  "packageManager": "pnpm@10.34.9",
   "private": true
 }

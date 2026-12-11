@@ -57,9 +57,10 @@ export async function generateDyadImage(prompt: string, caller?: AbortSignal) {
 export async function transcribeDyadRecording(audio: Uint8Array) {
   const { services, signal } = captureNimiSession();
   await requireDyadProAccount(signal);
-  const { artifactId } = await services.ai.artifacts.upload({
+  const { artifactId } = await services.ai.artifacts.uploadStream({
     mimeType: "audio/wav",
-    bytes: audio,
+    body: audio,
+    signal,
   });
   signal.throwIfAborted();
   const slotSelection = { slotId: TRANSCRIBE_SLOT_ID } as const;

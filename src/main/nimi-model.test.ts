@@ -53,7 +53,7 @@ beforeEach(() => {
       subscribe: unused,
       cancel: unused,
     },
-    artifacts: { upload: unused, read: unused },
+    artifacts: { upload: unused, uploadStream: unused, read: unused },
     voiceAssets: { list: unused, delete: unused },
   });
   capture.mockReturnValue({
