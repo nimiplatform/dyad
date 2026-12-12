@@ -405,7 +405,6 @@ export type {
   UpdateCustomThemeParams,
   DeleteCustomThemeParams,
   ThemeGenerationMode,
-  ThemeGenerationModel,
   ThemeGenerationModelOption,
   ThemeInputSource,
   CrawlStatus,

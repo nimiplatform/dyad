@@ -210,12 +210,11 @@ export const listFilesTool: ToolDefinition<ListFilesArgs> = {
     let allPaths: ListedPath[];
 
     if (args.include_ignored) {
-      const normalizedAppPath = targetAppPath.replace(/\\/g, "/");
-      const globPattern = `${normalizedAppPath}/${globPath}`;
       const ignoredGlobs = args.app_name
         ? ["**/.git", "**/.git/**", DYAD_INTERNAL_GLOB]
         : ["**/.git", "**/.git/**"];
-      const ignoredPaths = await glob(globPattern, {
+      const ignoredPaths = await glob(globPath, {
+        cwd: targetAppPath,
         withFileTypes: true,
         dot: true,
         ignore: ignoredGlobs,

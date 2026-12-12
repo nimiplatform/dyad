@@ -28,17 +28,10 @@ import { ChatTabs } from "@/components/chat/ChatTabs";
 import { selectedChatIdAtom } from "@/atoms/chatAtoms";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/queryKeys";
-import {
-  useFirstPromptProviderResume,
-  useFirstPromptSaga,
-} from "@/first_prompt/FirstPromptProvider";
-import type { UserSettings } from "@/lib/schemas";
 
 export const TitleBar = () => {
   const [selectedAppId] = useAtom(selectedAppIdAtom);
   const selectedChatId = useAtomValue(selectedChatIdAtom);
-  const { hasArmedPayload } = useFirstPromptSaga();
-  const resumeFirstPrompt = useFirstPromptProviderResume();
   const { apps } = useLoadApps();
   const { navigate } = useRouter();
   const { settings, refreshSettings } = useSettings();
@@ -54,26 +47,12 @@ export const TitleBar = () => {
         await refreshSettings();
         // Refetch user budget when Dyad Pro key is set via deep link
         queryClient.invalidateQueries({ queryKey: queryKeys.userBudget.info });
-        if (hasArmedPayload) {
-          const refreshedSettings = queryClient.getQueryData<UserSettings>(
-            queryKeys.settings.user,
-          );
-          resumeFirstPrompt(refreshedSettings);
-        } else {
-          setIsSuccessDialogOpen(true);
-        }
+        setIsSuccessDialogOpen(true);
         clearLastDeepLink();
       }
     };
     handleDeepLink();
-  }, [
-    clearLastDeepLink,
-    lastDeepLink,
-    hasArmedPayload,
-    queryClient,
-    refreshSettings,
-    resumeFirstPrompt,
-  ]);
+  }, [clearLastDeepLink, lastDeepLink, queryClient, refreshSettings]);
 
   const selectedApp = apps.find((app) => app.id === selectedAppId);
   const displayText = selectedApp ? selectedApp.name : "No app selected";

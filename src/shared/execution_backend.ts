@@ -5,7 +5,10 @@ import type {
 } from "@/lib/schemas";
 export type ExecutionBackend = "dyad" | "claude-code";
 
-export const nimiTextSelection = { provider: "nimi", name: "text.generate" } as const;
+export const nimiTextSelection = {
+  provider: "nimi",
+  name: "text.generate",
+} as const;
 
 export function executionBackendForModel(
   model?: { provider: string } | null,
@@ -35,7 +38,7 @@ export function assistantAttribution(
   backend: ExecutionBackend | null | undefined,
   model: string | null | undefined,
 ): string {
-  if (model === nimiTextSelection.name) return "Nimi (text.generate)";
+  if (model === nimiTextSelection.name) return "Nimi";
   return backend === "claude-code"
     ? `Claude Code (${model || "model unavailable"})`
     : model || "";

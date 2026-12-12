@@ -1,4 +1,3 @@
-import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
 // @vitest-environment node
 import {
   afterAll,
@@ -10,13 +9,9 @@ import {
   vi,
 } from "vitest";
 import { chats, messages } from "@/db/schema";
-import { readSettings, writeSettings } from "@/main/settings";
 import { eq } from "drizzle-orm";
-import { withChatQueueLock } from "@/chat_stream/queue_lock";
 import { parkChatQueue } from "@/chat_stream/persistence";
 import { cancelActiveStreamsForChat } from "./chat_stream_handlers";
-import { beginChatCancellationCause } from "@/ipc/services/chat_cancellation_cause";
-import { CancellationReason } from "@/shared/cancellation_reason";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { getModelClient } from "@/ipc/utils/get_model_client";
 import {
@@ -152,12 +147,26 @@ describe("redo turn admission", () => {
     }
   });
 
+  it.each(["A new message", "[dyad-qa=add-dep]"])(
+    "keeps a new turn out of history when model selection fails for %s",
+    async (prompt) => {
+      vi.mocked(getModelClient).mockRejectedValueOnce(
+        new DyadError("Select a chat model", DyadErrorKind.Precondition),
+      );
+
+      const result = await harness.streamChat(prompt);
+      expect(result.eventsFor("chat:response:error")).toHaveLength(1);
+      expect(getModelClient).toHaveBeenCalledTimes(1);
+      expect(result.messages).toEqual(originalMessages);
+    },
+  );
+
   it("replaces only the latest exchange when preflight succeeds", async () => {
     const result = await harness.streamChat("tc=no-code-response", {
       redo: true,
     });
 
-    expect(getModelClient).toHaveBeenCalled();
+    expect(getModelClient).toHaveBeenCalledTimes(1);
     expect(result.eventsFor("chat:response:error")).toHaveLength(0);
     expect(result.messages).toHaveLength(4);
     expect(result.messages.slice(0, 2)).toEqual(originalMessages.slice(0, 2));

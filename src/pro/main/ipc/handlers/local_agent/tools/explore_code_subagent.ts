@@ -1,20 +1,14 @@
-import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
 import { withReferencedAppRead } from "./referenced_app_read";
 import { streamText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
 import log from "electron-log";
 
 import { getChatInferenceSettings } from "@/ipc/services/chat_inference_settings";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
-import { resolveModelSelection } from "@/ipc/utils/model_effort";
-import { getModelPreferenceKey } from "@/lib/modelEffort";
 import { cleanMessage } from "@/ipc/utils/ai_messages_utils";
 import { getModelClient } from "@/ipc/utils/get_model_client";
-import { getAiHeaders, getProviderOptions } from "@/ipc/utils/provider_options";
 import {
   cancelOrphanedBaseStream,
   fastTextOutput,
 } from "@/ipc/utils/stream_text_utils";
-import { getMaxTokens, getTemperature } from "@/ipc/utils/token_utils";
 import type { UserSettings } from "@/lib/schemas";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { grepTool } from "./grep";
@@ -67,7 +61,6 @@ import { formatExploreProgressLog } from "./explore_code_subagent_progress";
 
 const logger = log.scope("explore_code_subagent");
 
-const SUBAGENT_MODEL = { provider: "openai", name: SMALL_MODEL_NAME } as const;
 // Max model turns in the agent loop. Each step may issue several parallel tool
 // calls, so this is distinct from the read-only tool-call budget below.
 const SUBAGENT_MAX_STEPS = 12;
@@ -118,26 +111,7 @@ export async function runExploreCodeSubagent({
     ctx.inferenceSettings,
   );
   assertDyadValueAvailable(storedSettings);
-  const auxiliaryModel = SUBAGENT_MODEL;
-  const selectedModel = await resolveModelSelection({
-    model: auxiliaryModel,
-    preferredEffortLevel:
-      storedSettings.modelEffortPreferences?.[
-        getModelPreferenceKey(auxiliaryModel)
-      ],
-  });
-  const settings = { ...getAuxiliarySettings(storedSettings), selectedModel };
-
-  const modelInfo = await getModelClient(
-    auxiliaryModel,
-    settings,
-    selectedModel,
-  );
-  const maxOutputTokens = Math.min(
-    (await getMaxTokens(auxiliaryModel)) ?? SUBAGENT_MAX_OUTPUT_TOKENS,
-    SUBAGENT_MAX_OUTPUT_TOKENS,
-  );
-  const temperature = await getTemperature(auxiliaryModel);
+  const modelInfo = await getModelClient();
   const intent: ExploreIntent = args.intent ?? "locate";
   const observations: SubagentObservation[] = [];
   const candidateRegistry = createCandidateRegistry();
@@ -191,8 +165,7 @@ export async function runExploreCodeSubagent({
     const streamResult = streamText({
       output: fastTextOutput(),
       model: modelInfo.modelClient.model,
-      maxOutputTokens,
-      temperature,
+      maxOutputTokens: SUBAGENT_MAX_OUTPUT_TOKENS,
       maxRetries: SUBAGENT_MAX_RETRIES,
       system: buildExploreCodeSubagentSystemPrompt(),
       prompt: buildExploreCodeSubagentPrompt(args),

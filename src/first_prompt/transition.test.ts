@@ -28,7 +28,6 @@ const events: readonly FirstPromptEvent[] = [
     type: "SUBMIT",
     payload: { ...payload, selectedApp: { id: 1, name: "Existing" } },
   },
-  { type: "ARM_FOR_SETUP", payload },
   { type: "DISARM" },
   { type: "PROVIDERS_LOADED", anySetup: false },
   { type: "PROVIDERS_LOADED", anySetup: true },

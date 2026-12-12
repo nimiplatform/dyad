@@ -106,13 +106,18 @@ export function CustomThemeDialog({
   const isSaving = createThemeMutation.isPending;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      modal={activeTab === "manual"}
+      disablePointerDismissal={activeTab === "ai"}
+    >
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Create Custom Theme</DialogTitle>
           <DialogDescription>
-            Create a custom theme using manual configuration or AI-powered
-            generation.
+            Start from screenshots or a website, or write your own theme
+            instructions.
           </DialogDescription>
         </DialogHeader>
 
@@ -124,7 +129,7 @@ export function CustomThemeDialog({
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="ai" className="flex items-center gap-2">
               <Sparkles className="h-4 w-4" />
-              AI-Powered Generator
+              From a reference
             </TabsTrigger>
             <TabsTrigger value="manual" className="flex items-center gap-2">
               <PenLine className="h-4 w-4" />
@@ -132,7 +137,7 @@ export function CustomThemeDialog({
             </TabsTrigger>
           </TabsList>
 
-          {/* AI-Powered Generator Tab */}
+          {/* Reference tab */}
           <TabsContent value="ai">
             <AIGeneratorTab
               aiName={aiName}

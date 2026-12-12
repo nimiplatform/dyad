@@ -1,19 +1,13 @@
-import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
 import { streamText, stepCountIs, type ModelMessage, type ToolSet } from "ai";
 import log from "electron-log";
 
 import { getChatInferenceSettings } from "@/ipc/services/chat_inference_settings";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
-import { resolveModelSelection } from "@/ipc/utils/model_effort";
-import { getModelPreferenceKey } from "@/lib/modelEffort";
 import { cleanMessage } from "@/ipc/utils/ai_messages_utils";
 import { getModelClient } from "@/ipc/utils/get_model_client";
-import { getAiHeaders, getProviderOptions } from "@/ipc/utils/provider_options";
 import {
   cancelOrphanedBaseStream,
   fastTextOutput,
 } from "@/ipc/utils/stream_text_utils";
-import { getMaxTokens, getTemperature } from "@/ipc/utils/token_utils";
 import type { UserSettings } from "@/lib/schemas";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { searchChatsTool } from "./search_chats";
@@ -32,7 +26,6 @@ import {
 const logger = log.scope("explore_chat_history_subagent");
 
 // Shared with the other latency-sensitive Dyad tasks through SMALL_MODEL_NAME.
-const SUBAGENT_MODEL = { provider: "openai", name: SMALL_MODEL_NAME } as const;
 // Max model turns. The chat-history corpus is small; benchmark runs
 // converged in well under this (mean 5 searches + 3 reads).
 const SUBAGENT_MAX_STEPS = 10;
@@ -64,26 +57,7 @@ export async function runExploreChatHistorySubagent({
     ctx.inferenceSettings,
   );
   assertHistoryExplorerAvailable(storedSettings, ctx);
-  const auxiliaryModel = SUBAGENT_MODEL;
-  const selectedModel = await resolveModelSelection({
-    model: auxiliaryModel,
-    preferredEffortLevel:
-      storedSettings.modelEffortPreferences?.[
-        getModelPreferenceKey(auxiliaryModel)
-      ],
-  });
-  const settings = { ...getAuxiliarySettings(storedSettings), selectedModel };
-
-  const modelInfo = await getModelClient(
-    auxiliaryModel,
-    settings,
-    selectedModel,
-  );
-  const maxOutputTokens = Math.min(
-    (await getMaxTokens(auxiliaryModel)) ?? SUBAGENT_MAX_OUTPUT_TOKENS,
-    SUBAGENT_MAX_OUTPUT_TOKENS,
-  );
-  const temperature = await getTemperature(auxiliaryModel);
+  const modelInfo = await getModelClient();
 
   const registry = createHistoryObservationRegistry();
   const counts: RetrievalCounts = { searches: 0, reads: 0 };
@@ -133,8 +107,7 @@ export async function runExploreChatHistorySubagent({
     const streamResult = streamText({
       output: fastTextOutput(),
       model: modelInfo.modelClient.model,
-      maxOutputTokens,
-      temperature,
+      maxOutputTokens: SUBAGENT_MAX_OUTPUT_TOKENS,
       maxRetries: SUBAGENT_MAX_RETRIES,
       system: buildExploreChatHistorySystemPrompt(),
       prompt: buildExploreChatHistoryTaskPrompt({ query, ctx }),

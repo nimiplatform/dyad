@@ -5,9 +5,13 @@ import {
   type NimiLocalAppTextTurnInput,
 } from "@nimiplatform/sdk/app";
 import { createDyadTextModel } from "./nimi-model";
+import { getModelClient } from "@/ipc/utils/get_model_client";
 
 const capture = vi.hoisted(() => vi.fn());
-vi.mock("./nimi-session", () => ({ captureNimiSession: capture }));
+vi.mock("./nimi-session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./nimi-session")>()),
+  captureNimiSession: capture,
+}));
 
 const turns: NimiLocalAppTextTurnInput[] = [];
 let lifetime: AbortController;
@@ -127,4 +131,40 @@ it("checks PDF support against the selected target and rejects oversized tool se
     model.doGenerate({ prompt: [], tools }),
   ).rejects.toThrow("64-tool limit");
   expect(turns).toHaveLength(0);
+});
+
+it("reuses the captured selection through the chat client without provider overrides", async () => {
+  const { modelClient } = await getModelClient();
+  slotRecord = { slotId: "main", revision: "5" };
+  await generateText({
+    model: modelClient.model,
+    prompt: "first",
+    maxRetries: 0,
+  });
+  const next = await getModelClient();
+  await generateText({
+    model: next.modelClient.model,
+    prompt: "second",
+    maxRetries: 0,
+  });
+
+  expect(turns.map((turn) => turn.selection)).toEqual([
+    { slotId: "main", expectedRevision: "4" },
+    { slotId: "main", expectedRevision: "5" },
+  ]);
+  for (const turn of turns) {
+    expect(turn).not.toHaveProperty("providerOptions");
+    expect(turn).not.toHaveProperty("headers");
+  }
+});
+
+it("rejects a missing selection before sending any content", async () => {
+  capture.mockReturnValueOnce({
+    signal: lifetime.signal,
+    services: { aiConfig: { get: async () => ({ effectiveSelections: [] }) } },
+  });
+  await expect(getModelClient()).rejects.toThrow(
+    "Choose an available text generation model",
+  );
+  expect(turns).toEqual([]);
 });

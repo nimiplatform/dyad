@@ -6,7 +6,6 @@ import { fastTextOutput } from "@/ipc/utils/stream_text_utils";
 import { extractJson } from "@/ipc/utils/extract_json";
 import { cleanMessage } from "@/ipc/utils/ai_messages_utils";
 import type { UserSettings } from "@/lib/schemas";
-import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
 
 export const TOOL_REVIEW_TIMEOUT_MS = 8_000;
 // Shell inspection can require several model round trips; MCP remains a single verdict.
@@ -24,7 +23,6 @@ export class ShellReviewCatalogTooLargeError extends Error {
 
 /** Policy-specific decisions share transport, cancellation, and fail-closed parsing. */
 export async function reviewToolAction<D extends "ask" | "block">({
-  settings,
   system,
   fallback,
   signal,
@@ -67,10 +65,7 @@ export async function reviewToolAction<D extends "ask" | "block">({
       const { payload, tools } = await prepare(controller.signal);
       controller.signal.throwIfAborted();
       state.phase = "model setup";
-      const { modelClient } = await getModelClient(
-        { name: "gpt-6-luna", provider: "openai" },
-        getAuxiliarySettings(settings),
-      );
+      const { modelClient } = await getModelClient();
       controller.signal.throwIfAborted();
       state.phase = "generation";
       // streamText reports a failed follow-up request only through onError

@@ -137,7 +137,8 @@ describe("FirstPromptController", () => {
 
   it("resumes a provider detour once and navigates home before creation", async () => {
     const harness = createHarness();
-    harness.controller.send({ type: "ARM_FOR_SETUP", payload });
+    harness.controller.send({ type: "SUBMIT", payload });
+    harness.controller.send({ type: "PROVIDERS_LOADED", anySetup: false });
     expect(harness.controller.getSnapshot().type).toBe("awaitingProviderSetup");
 
     harness.controller.send({ type: "PROVIDER_CONFIGURED" });

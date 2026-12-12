@@ -316,15 +316,12 @@ vi.mock("ai", async () => {
 });
 
 vi.mock("@/ipc/utils/get_model_client", () => ({
-  getModelClient: vi.fn(async (selectedModel) => ({
+  getModelClient: vi.fn(async () => ({
     modelClient: {
       model: { id: "test-model" },
       builtinProviderId: "openai",
     },
-    runtimeModel:
-      selectedModel.name === "auto-sidekick"
-        ? { ...selectedModel, name: "auto" }
-        : selectedModel,
+    runtimeModel: { provider: "nimi", name: "text.generate" },
   })),
 }));
 
@@ -340,12 +337,6 @@ vi.mock("@/ipc/utils/token_utils", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/ipc/utils/token_utils")>()),
   getMaxTokens: vi.fn(async () => 4096),
   getTemperature: vi.fn(async () => 0.7),
-}));
-
-vi.mock("@/ipc/utils/provider_options", () => ({
-  getProviderOptions: vi.fn(() => ({})),
-  getAiHeaders: vi.fn(() => ({})),
-  DYAD_INTERNAL_REQUEST_ID_HEADER: "x-dyad-internal-request-id",
 }));
 
 vi.mock("@/ipc/utils/mcp_manager", () => ({
@@ -1444,9 +1435,14 @@ describe("handleLocalAgentStream", () => {
           },
         );
 
-        const toolCallId = (preparedMessages.filter(m => m.role === "assistant").at(-1)!.content as any[])[0].toolCallId;
-        const toolResultId = (preparedMessages.filter(m => m.role === "tool").at(-1)!.content as any[])[0]
-          .toolCallId;
+        const toolCallId = (
+          preparedMessages.filter((m) => m.role === "assistant").at(-1)!
+            .content as any[]
+        )[0].toolCallId;
+        const toolResultId = (
+          preparedMessages.filter((m) => m.role === "tool").at(-1)!
+            .content as any[]
+        )[0].toolCallId;
         if (shouldNormalize) {
           expect(toolCallId).toHaveLength(64);
         } else {
@@ -1954,7 +1950,7 @@ describe("handleLocalAgentStream", () => {
       },
     );
 
-    it("uses an explicit model override ahead of the chat selection", async () => {
+    it("uses the protected model without forwarding a stored provider override", async () => {
       const { event } = createFakeEvent();
       const modelSelectionOverride = {
         provider: "openai",
@@ -1983,12 +1979,7 @@ describe("handleLocalAgentStream", () => {
         },
       );
 
-      expect(getModelClient).toHaveBeenCalledWith(
-        modelSelectionOverride,
-        expect.objectContaining({ selectedModel: modelSelectionOverride }),
-        modelSelectionOverride,
-        { chatId: 1 },
-      );
+      expect(getModelClient).toHaveBeenCalledExactlyOnceWith();
     });
   });
 
@@ -3419,7 +3410,13 @@ describe("handleLocalAgentStream", () => {
                 const prepared = await options.prepareStep({
                   messages,
                   stepNumber: i + 1,
-                  steps: [{ response: { messages: messages.slice(options.messages.length) } }],
+                  steps: [
+                    {
+                      response: {
+                        messages: messages.slice(options.messages.length),
+                      },
+                    },
+                  ],
                   model: {},
                   experimental_context: undefined,
                 });
@@ -3739,7 +3736,13 @@ describe("handleLocalAgentStream", () => {
               const prepared = (await options.prepareStep?.({
                 messages: stepMessages,
                 stepNumber: 1,
-                steps: [{ response: { messages: stepMessages.slice(options.messages.length) } }],
+                steps: [
+                  {
+                    response: {
+                      messages: stepMessages.slice(options.messages.length),
+                    },
+                  },
+                ],
                 model: {},
                 experimental_context: undefined,
               })) ?? { messages: stepMessages };
@@ -3878,7 +3881,15 @@ describe("handleLocalAgentStream", () => {
               const preparedSecondStep = (await options.prepareStep?.({
                 messages: secondStepMessages,
                 stepNumber: 1,
-                steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
+                steps: [
+                  {
+                    response: {
+                      messages: secondStepMessages.slice(
+                        options.messages.length,
+                      ),
+                    },
+                  },
+                ],
                 model: {},
                 experimental_context: undefined,
               })) ?? { messages: secondStepMessages };
@@ -3915,7 +3926,6 @@ describe("handleLocalAgentStream", () => {
           {
             createdAtStrategy: "now",
             abortSignal: expect.any(AbortSignal),
-            settingsOverride: expect.any(Object),
           },
         );
         expect(secondStepPreparedMessages).toBeDefined();
@@ -4189,7 +4199,13 @@ describe("handleLocalAgentStream", () => {
             await options.prepareStep?.({
               messages: secondStepMessages,
               stepNumber: 1,
-              steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
+              steps: [
+                {
+                  response: {
+                    messages: secondStepMessages.slice(options.messages.length),
+                  },
+                },
+              ],
               model: {},
               experimental_context: undefined,
             });
@@ -5122,7 +5138,13 @@ describe("handleLocalAgentStream", () => {
             const preparedSecondStep = (await options.prepareStep?.({
               messages: secondStepMessages,
               stepNumber: 1,
-              steps: [{ response: { messages: secondStepMessages.slice(options.messages.length) } }],
+              steps: [
+                {
+                  response: {
+                    messages: secondStepMessages.slice(options.messages.length),
+                  },
+                },
+              ],
               model: {},
               experimental_context: undefined,
             })) ?? { messages: secondStepMessages };

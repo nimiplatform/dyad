@@ -324,7 +324,7 @@ export function registerTokenCountHandlers() {
         mentionedAppsTokens,
         inputTokens,
         systemPromptTokens,
-        contextWindow: await getContextWindow(selectedModel),
+        contextWindow: await getContextWindow(),
       };
     },
   );

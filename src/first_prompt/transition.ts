@@ -129,7 +129,6 @@ function ignoreEvent(
       return ignore(state, "submission-in-flight");
     case "PROVIDER_CONFIGURED":
       return ignore(state, "not-awaiting-setup");
-    case "ARM_FOR_SETUP":
     case "DISARM":
     case "PROVIDERS_LOADED":
     case "PROVIDER_CHECK_TIMED_OUT":
@@ -164,16 +163,6 @@ export function transition(
       switch (event.type) {
         case "SUBMIT":
           return startCheckingProviders(event.payload);
-        case "ARM_FOR_SETUP":
-          return {
-            kind: "applied",
-            state: {
-              type: "awaitingProviderSetup",
-              payload: event.payload,
-              reason: "manual",
-            },
-            commands: [{ type: "ShowSetupDialog" }],
-          };
         case "RESET":
         case "DISARM":
           return ignore(state, "invalid-in-current-state");

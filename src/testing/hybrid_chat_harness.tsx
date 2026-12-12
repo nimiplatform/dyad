@@ -1069,55 +1069,53 @@ export async function setupHybridChatHarness(
       activePreviewIframeManager = previewIframeManager;
       const result = render(
         <QueryClientProvider client={queryClient}>
-            <Provider store={store}>
-              <EntityDisposalProvider>
-                <HybridEntityDisposalWiring store={store} />
-                <PreviewErrorFacadeProvider facade={previewErrors}>
-                  <PackageManagerWarningProvider manager={packageWarnings}>
-                    <ChatStreamProvider manager={chatStreamManager}>
-                      <AppRunRemoteProvider manager={appRunManager}>
-                        <GithubOpsProvider>
-                          <ImageGenerationProvider>
-                            <VersionPreviewProvider>
-                              <PreviewIframeProvider
-                                appRunState={appRunManager}
-                                manager={previewIframeManager}
-                              >
-                                <ScreenshotProvider>
-                                  <ThemeProvider>
-                                    <DeepLinkProvider>
-                                      <SidebarProvider defaultOpen={false}>
-                                        {opts.wireAppEvents !== false && (
-                                          <HybridAppEventWiring
-                                            store={store}
-                                            queryClient={queryClient}
-                                            chatStreamManager={
-                                              chatStreamManager
-                                            }
-                                          />
-                                        )}
-                                        <RouterProvider
-                                          router={router as never}
+          <Provider store={store}>
+            <EntityDisposalProvider>
+              <HybridEntityDisposalWiring store={store} />
+              <PreviewErrorFacadeProvider facade={previewErrors}>
+                <PackageManagerWarningProvider manager={packageWarnings}>
+                  <ChatStreamProvider manager={chatStreamManager}>
+                    <AppRunRemoteProvider manager={appRunManager}>
+                      <GithubOpsProvider>
+                        <ImageGenerationProvider>
+                          <VersionPreviewProvider>
+                            <PreviewIframeProvider
+                              appRunState={appRunManager}
+                              manager={previewIframeManager}
+                            >
+                              <ScreenshotProvider>
+                                <ThemeProvider>
+                                  <DeepLinkProvider>
+                                    <SidebarProvider defaultOpen={false}>
+                                      {opts.wireAppEvents !== false && (
+                                        <HybridAppEventWiring
+                                          store={store}
+                                          queryClient={queryClient}
+                                          chatStreamManager={chatStreamManager}
                                         />
-                                        <Toaster
-                                          richColors
-                                          expand
-                                          duration={500}
-                                        />
-                                      </SidebarProvider>
-                                    </DeepLinkProvider>
-                                  </ThemeProvider>
-                                </ScreenshotProvider>
-                              </PreviewIframeProvider>
-                            </VersionPreviewProvider>
-                          </ImageGenerationProvider>
-                        </GithubOpsProvider>
-                      </AppRunRemoteProvider>
-                    </ChatStreamProvider>
-                  </PackageManagerWarningProvider>
-                </PreviewErrorFacadeProvider>
-              </EntityDisposalProvider>
-            </Provider>
+                                      )}
+                                      <RouterProvider
+                                        router={router as never}
+                                      />
+                                      <Toaster
+                                        richColors
+                                        expand
+                                        duration={500}
+                                      />
+                                    </SidebarProvider>
+                                  </DeepLinkProvider>
+                                </ThemeProvider>
+                              </ScreenshotProvider>
+                            </PreviewIframeProvider>
+                          </VersionPreviewProvider>
+                        </ImageGenerationProvider>
+                      </GithubOpsProvider>
+                    </AppRunRemoteProvider>
+                  </ChatStreamProvider>
+                </PackageManagerWarningProvider>
+              </PreviewErrorFacadeProvider>
+            </EntityDisposalProvider>
+          </Provider>
         </QueryClientProvider>,
       );
       return result;
@@ -1691,7 +1689,11 @@ export async function setupHybridChatHarness(
       try {
         cleanup();
         try {
-          await bridge.settleInFlight();
+          // The first Windows resource sample has a 15-second startup budget.
+          // Let it finish before enforcing the usual five-second drain allowance.
+          await bridge.settleInFlight(
+            process.platform === "win32" ? 20_000 : undefined,
+          );
         } catch (error) {
           settleError = error;
         }

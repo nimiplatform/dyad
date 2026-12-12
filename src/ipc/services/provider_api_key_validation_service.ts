@@ -21,11 +21,24 @@ export async function validateProviderApiKey({
       signal: AbortSignal.timeout(15000),
     },
   );
-  if (!result.ok)
+  if (result.status === 401 || result.status === 403) {
     throw new DyadError(
-      `Dyad subscription check failed (HTTP ${result.status}).`,
+      "Dyad rejected this API key. Check the key in your Dyad Pro account.",
       DyadErrorKind.Auth,
     );
-  SubscriptionStatusSchema.parse(await result.json());
+  }
+  if (!result.ok) {
+    throw new DyadError(
+      "Dyad could not verify the subscription. Try again later.",
+      DyadErrorKind.External,
+    );
+  }
+  const status = SubscriptionStatusSchema.safeParse(await result.json());
+  if (!status.success) {
+    throw new DyadError(
+      "Dyad returned an incomplete subscription status. Try again later.",
+      DyadErrorKind.External,
+    );
+  }
   return { ok: true };
 }

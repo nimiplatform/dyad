@@ -7,18 +7,15 @@ import { Loader2, Upload, X, Sparkles, Lock, Link } from "lucide-react";
 import {
   useGenerateThemePrompt,
   useGenerateThemeFromUrl,
-  useThemeGenerationModelOptions,
 } from "@/hooks/useCustomThemes";
 import { ipc } from "@/ipc/types";
+import { useLanguageModelProviders } from "@/hooks/useLanguageModelProviders";
+import { openDyadModelDrawer } from "@/nimi/runtime";
 import { showError } from "@/lib/toast";
 import { toast } from "sonner";
 import { useUserBudgetInfo } from "@/hooks/useUserBudgetInfo";
 import { AiAccessBanner } from "./ProBanner";
-import type {
-  ThemeGenerationMode,
-  ThemeGenerationModel,
-  ThemeInputSource,
-} from "@/ipc/types";
+import type { ThemeGenerationMode, ThemeInputSource } from "@/ipc/types";
 
 // Image upload constants
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB per image (raw file size)
@@ -57,8 +54,6 @@ export function AIGeneratorTab({
   const [aiKeywords, setAiKeywords] = useState("");
   const [aiGenerationMode, setAiGenerationMode] =
     useState<ThemeGenerationMode>("inspired");
-  const [aiSelectedModel, setAiSelectedModel] =
-    useState<ThemeGenerationModel>("");
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Track if dialog is open to prevent orphaned uploads from adding images after close
@@ -73,8 +68,9 @@ export function AIGeneratorTab({
   const isGenerating =
     generatePromptMutation.isPending || generateFromUrlMutation.isPending;
   const { userBudget } = useUserBudgetInfo();
-  const { themeGenerationModelOptions, isLoadingThemeGenerationModelOptions } =
-    useThemeGenerationModelOptions();
+  const { isAnyProviderSetup, isLoading: checkingModel } =
+    useLanguageModelProviders();
+  const needsModel = !checkingModel && !isAnyProviderSetup();
 
   // Cleanup function to revoke blob URLs and delete temp files
   const cleanupImages = useCallback(
@@ -104,20 +100,6 @@ export function AIGeneratorTab({
     isDialogOpenRef.current = isDialogOpen;
   }, [isDialogOpen]);
 
-  useEffect(() => {
-    const firstModelId = themeGenerationModelOptions[0]?.id ?? "";
-    if (!firstModelId) {
-      return;
-    }
-
-    if (
-      !aiSelectedModel ||
-      !themeGenerationModelOptions.some((model) => model.id === aiSelectedModel)
-    ) {
-      setAiSelectedModel(firstModelId);
-    }
-  }, [aiSelectedModel, themeGenerationModelOptions]);
-
   // Keep a ref to current images for cleanup without causing effect re-runs
   const aiImagesRef = useRef<ThemeImage[]>([]);
   useEffect(() => {
@@ -135,11 +117,10 @@ export function AIGeneratorTab({
       }
       setAiKeywords("");
       setAiGenerationMode("inspired");
-      setAiSelectedModel(themeGenerationModelOptions[0]?.id ?? "");
       setInputSource("images");
       setWebsiteUrl("");
     }
-  }, [isDialogOpen, cleanupImages, themeGenerationModelOptions]);
+  }, [isDialogOpen, cleanupImages]);
 
   const handleImageUpload = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -269,7 +250,6 @@ export function AIGeneratorTab({
           imagePaths: aiImages.map((img) => img.path),
           keywords: aiKeywords,
           generationMode: aiGenerationMode,
-          model: aiSelectedModel,
         });
         setAiGeneratedPrompt(result.prompt);
         toast.success("Theme prompt generated successfully");
@@ -290,7 +270,6 @@ export function AIGeneratorTab({
           url: websiteUrl,
           keywords: aiKeywords,
           generationMode: aiGenerationMode,
-          model: aiSelectedModel,
         });
 
         setAiGeneratedPrompt(result.prompt);
@@ -307,7 +286,6 @@ export function AIGeneratorTab({
     websiteUrl,
     aiKeywords,
     aiGenerationMode,
-    aiSelectedModel,
     generatePromptMutation,
     generateFromUrlMutation,
     setAiGeneratedPrompt,
@@ -320,11 +298,11 @@ export function AIGeneratorTab({
         <div className="flex flex-col items-center justify-center py-8 px-4 border-2 border-dashed border-muted-foreground/25 rounded-lg bg-muted/10">
           <Lock className="h-12 w-12 text-muted-foreground mb-4" />
           <h3 className="text-lg font-semibold text-center mb-2">
-            AI Theme Generator
+            Create a theme from a reference
           </h3>
           <p className="text-sm text-muted-foreground text-center max-w-md">
-            Upload screenshots and let AI generate a custom theme prompt
-            tailored to your design style.
+            Use screenshots or a website to draft theme instructions you can
+            edit.
           </p>
           <p className="text-xs text-muted-foreground/70 mt-2">
             Pro-only feature
@@ -341,7 +319,7 @@ export function AIGeneratorTab({
         <Label htmlFor="ai-name">Theme Name</Label>
         <Input
           id="ai-name"
-          placeholder="My AI-Generated Theme"
+          placeholder="Evening reading"
           value={aiName}
           onChange={(e) => setAiName(e.target.value)}
         />
@@ -478,7 +456,7 @@ export function AIGeneratorTab({
         <Label htmlFor="ai-keywords">Keywords (optional)</Label>
         <Input
           id="ai-keywords"
-          placeholder="modern, minimal, dark mode, glassmorphism..."
+          placeholder="Dark navy background, warm white text, larger headings"
           value={aiKeywords}
           onChange={(e) => setAiKeywords(e.target.value)}
         />
@@ -523,53 +501,18 @@ export function AIGeneratorTab({
         </div>
       </div>
 
-      {/* Model Selection */}
-      <div className="space-y-3">
-        <Label>Model Selection</Label>
-        <div
-          className="grid grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3"
-          role="radiogroup"
-          aria-label="Model Selection"
-        >
-          {isLoadingThemeGenerationModelOptions ? (
-            <div className="col-span-full flex items-center justify-center py-3 text-sm text-muted-foreground">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading models...
-            </div>
-          ) : themeGenerationModelOptions.length === 0 ? (
-            <div className="col-span-full text-center py-3 text-sm text-muted-foreground">
-              No models available
-            </div>
-          ) : (
-            themeGenerationModelOptions.map((modelOption) => (
-              <button
-                key={modelOption.id}
-                type="button"
-                role="radio"
-                aria-checked={aiSelectedModel === modelOption.id}
-                onClick={() => setAiSelectedModel(modelOption.id)}
-                className={`flex flex-col items-center rounded-lg border p-3 text-center transition-colors ${
-                  aiSelectedModel === modelOption.id
-                    ? "border-primary bg-primary/5"
-                    : "hover:bg-muted/50"
-                }`}
-              >
-                <span className="font-medium text-sm">{modelOption.label}</span>
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-
       {/* Generate Button */}
       <Button
-        onClick={handleGenerate}
+        onClick={
+          needsModel ? () => openDyadModelDrawer("main") : handleGenerate
+        }
         disabled={
-          isLoadingThemeGenerationModelOptions ||
-          !aiSelectedModel ||
+          checkingModel ||
           isGenerating ||
-          (inputSource === "images" && aiImages.length === 0) ||
-          (inputSource === "url" && !websiteUrl.trim())
+          (!needsModel &&
+            (inputSource === "images"
+              ? aiImages.length === 0
+              : !websiteUrl.trim()))
         }
         variant="secondary"
         className="w-full"
@@ -584,7 +527,7 @@ export function AIGeneratorTab({
         ) : (
           <>
             <Sparkles className="mr-2 h-4 w-4" />
-            Generate Theme Prompt
+            {needsModel ? "Choose a chat model" : "Generate Theme Prompt"}
           </>
         )}
       </Button>

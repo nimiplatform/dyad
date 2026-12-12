@@ -18,12 +18,9 @@ import {
   type CancellationCause,
 } from "@/shared/cancellation_reason";
 import { getModelClient } from "@/ipc/utils/get_model_client";
-import { getAuxiliarySettings } from "@/lib/auxiliaryModel";
-import { getAiHeaders, getProviderOptions } from "@/ipc/utils/provider_options";
+import { nimiTextSelection } from "@/shared/execution_backend";
 import { withLock } from "@/ipc/utils/lock_utils";
 import { fastTextOutput } from "@/ipc/utils/stream_text_utils";
-import { getBuiltinLanguageModelCatalog } from "@/ipc/shared/remote_language_model_catalog";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
 import {
   appOperationCoordinator,
   readAppResource,
@@ -36,7 +33,6 @@ import type {
 } from "@/ipc/types";
 import { isSubagentAcceptingMessages, isSubagentActive } from "@/ipc/types";
 import { isDyadProEnabled, type UserSettings } from "@/lib/schemas";
-import { getChatInferenceSettings } from "@/ipc/services/chat_inference_settings";
 import { readSettings } from "@/main/settings";
 import { getDyadAppPath } from "@/paths/paths";
 import { sanitizeStepMessages } from "../prepare_step_utils";
@@ -71,11 +67,6 @@ import type { ImplementerJoinSummary } from "./subagent_failure_reporting";
 
 export { SUBAGENT_NONTERMINAL_STATUSES } from "./state";
 
-const MODELS = {
-  explorer: { provider: "openai", name: SMALL_MODEL_NAME, effort: "high" },
-  reviewer: { provider: "openai", name: "gpt-5.6-sol", effort: "medium" },
-  implementer: { provider: "openai", name: SMALL_MODEL_NAME, effort: "high" },
-} as const;
 const MAX_DURABLE_REPORT_CHARS = 100_000;
 const MAX_ACTIVITY_XML_CHARS = 200_000;
 const MAX_ACTIVITY_OUTPUT_CHARS = 200_000;
@@ -476,11 +467,7 @@ export async function spawnModelSubagent(params: {
       DyadErrorKind.Validation,
     );
   }
-  await preflightPersonaModel(
-    params.persona,
-    params.ctx.chatId,
-    params.ctx.inferenceSettings,
-  );
+  await preflightPersonaModel(params.persona);
 
   const normalizedScope =
     params.persona === "implementer"
@@ -577,7 +564,7 @@ export async function startReview(params: {
   allowWhenAutoReviewDisabled?: boolean;
 }): Promise<SubagentThreadSummary> {
   assertPro("reviewer");
-  await preflightPersonaModel("reviewer", params.chatId);
+  await preflightPersonaModel("reviewer");
   if (
     params.invocationSource === "auto_review" &&
     !params.allowWhenAutoReviewDisabled &&
@@ -1790,12 +1777,7 @@ async function runModel(
 ): Promise<{ text: string; hitStepLimit: boolean }> {
   assertPro(params.persona);
   const claimedRootMessageIds = new Set<number>();
-  const settings = await personaModelSettings(
-    params.persona,
-    params.chatId,
-    params.inferenceSettings,
-  );
-  const modelInfo = await getModelClient(settings.selectedModel, settings);
+  const modelInfo = await getModelClient();
   const history = await buildModelHistory(params.threadId, params.assignment);
   let streamError: unknown;
   const result = streamText({
@@ -1900,51 +1882,12 @@ async function recordModelUsage(
   emit(thread.chatId, threadId);
 }
 
-async function personaModelSettings(
-  persona: SubagentPersona,
-  chatId: number,
-  acceptedSettings?: UserSettings,
-) {
-  const defaults = MODELS[persona];
-  const settings = await getChatInferenceSettings(chatId, acceptedSettings);
-  return {
-    ...getAuxiliarySettings(settings),
-    selectedModel: {
-      provider: defaults.provider,
-      name: defaults.name,
-      effortLevel: defaults.effort,
-    },
-    thinkingBudget: defaults.effort,
-  };
-}
-
-async function preflightPersonaModel(
-  persona: SubagentPersona,
-  chatId: number,
-  acceptedSettings?: UserSettings,
-): Promise<void> {
-  const defaults = MODELS[persona];
-  const settings = await personaModelSettings(
-    persona,
-    chatId,
-    acceptedSettings,
-  );
-  const catalog = await getBuiltinLanguageModelCatalog();
-  const available = catalog.modelsByProvider[defaults.provider]?.some(
-    (model) => model.apiName === defaults.name,
-  );
-  if (!available) {
-    throw new DyadError(
-      `${persona} requires ${defaults.name}, which is not currently available. Check your Dyad Pro model access and try again.`,
-      DyadErrorKind.Precondition,
-    );
-  }
-
+async function preflightPersonaModel(persona: SubagentPersona): Promise<void> {
   try {
-    await getModelClient(settings.selectedModel, settings);
+    await getModelClient();
   } catch (error) {
     throw new DyadError(
-      `${persona} could not start because ${settings.selectedModel.name} is not configured. Check your selected model and credentials and try again.`,
+      `${persona} could not start. Check the chat model using the Nimi side button and try again.`,
       DyadErrorKind.Precondition,
       { cause: error },
     );
@@ -2052,7 +1995,6 @@ async function createThread(params: {
   contextJson: Record<string, unknown>;
   review?: ReviewTarget;
 }) {
-  const defaults = MODELS[params.persona];
   const [row] = await db
     .insert(agentThreads)
     .values({
@@ -2062,9 +2004,9 @@ async function createThread(params: {
       taskName: params.taskName,
       assignment: params.assignment,
       status: "queued",
-      provider: defaults.provider,
-      model: defaults.name,
-      reasoningEffort: defaults.effort,
+      provider: nimiTextSelection.provider,
+      model: nimiTextSelection.name,
+      reasoningEffort: "default",
       invocationSource: params.invocationSource,
       contextJson: params.contextJson,
       reviewBaseCommit: params.review?.baseCommit,

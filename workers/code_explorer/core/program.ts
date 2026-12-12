@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { TypeScriptModule } from "./types";
@@ -341,9 +342,11 @@ function createProgramFromConfig(
 }
 
 function safePathHash(filePath: string): string {
-  return Buffer.from(path.resolve(filePath))
-    .toString("base64")
-    .replace(/[/+=]/g, "_");
+  // A reversible encoding of both absolute paths can exceed the maximum
+  // filename length, even for a project that TypeScript can open.
+  return createHash("sha256")
+    .update(path.resolve(filePath))
+    .digest("base64url");
 }
 
 function readConfig(

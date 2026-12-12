@@ -13,12 +13,8 @@ import {
   type HybridChatHarness,
 } from "@/testing/hybrid_chat_harness";
 import { h } from "@/testing/hybrid.setup";
-import { preflightSubscriptionTurn } from "@/ipc/services/subscription_turn_preflight";
+import { getModelClient } from "@/ipc/utils/get_model_client";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
-
-vi.mock("@/ipc/services/subscription_turn_preflight", () => ({
-  preflightSubscriptionTurn: vi.fn(),
-}));
 
 describe("chat input during turn admission", () => {
   let harness: HybridChatHarness;
@@ -37,7 +33,7 @@ describe("chat input during turn admission", () => {
 
   afterEach(() => {
     cleanup();
-    vi.mocked(preflightSubscriptionTurn).mockReset();
+    vi.mocked(getModelClient).mockClear();
   });
 
   afterAll(async () => {
@@ -55,12 +51,16 @@ describe("chat input during turn admission", () => {
       const pending = new Promise<void>((resolve) => {
         release = resolve;
       });
-      vi.mocked(preflightSubscriptionTurn).mockImplementation(async (model) => {
+      const capture = vi.mocked(getModelClient).getMockImplementation()!;
+      vi.mocked(getModelClient).mockImplementationOnce(async () => {
         await pending;
         if (rejected) {
-          throw new DyadError("Out of credits", DyadErrorKind.Precondition);
+          throw new DyadError(
+            "Select a chat model",
+            DyadErrorKind.Precondition,
+          );
         }
-        return { model };
+        return capture();
       });
       const chatId = await harness.createChat();
       harness.mount({ chatId });
@@ -83,9 +83,7 @@ describe("chat input during turn admission", () => {
             "submitted.txt",
           ),
         ).toBeNull();
-        await waitFor(() =>
-          expect(preflightSubscriptionTurn).toHaveBeenCalled(),
-        );
+        await waitFor(() => expect(getModelClient).toHaveBeenCalledTimes(1));
         harness.setChatInputValue(nextDraft, { chatId });
         harness.setChatAttachments([
           {

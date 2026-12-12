@@ -3,7 +3,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { eq } from "drizzle-orm";
 
-import { apps, chats, messages, language_models } from "@/db/schema";
+import { apps, chats, messages } from "@/db/schema";
+import { onNimiSessionReady, invalidateNimiSession } from "@/main/nimi-session";
 import { isIpcInvokeEnvelope, unwrapIpcEnvelope } from "@/ipc/contracts/core";
 import { estimateTokens } from "@/ipc/utils/token_utils";
 import { buildChatMessageHistory } from "@/pro/main/ipc/handlers/local_agent/local_agent_handler";
@@ -40,24 +41,30 @@ async function countTokens(chatId: number) {
   return isIpcInvokeEnvelope(response) ? unwrapIpcEnvelope(response) : response;
 }
 
-async function setContextWindow(
-  harness: HybridChatHarness,
-  contextWindow: number,
-) {
-  await harness.db
-    .update(language_models)
-    .set({ context_window: contextWindow })
-    .where(eq(language_models.apiName, "test-model"));
-}
-
 describe("context limit banner (integration)", () => {
   let harness: HybridChatHarness;
+  let contextWindowTokens = 128_000;
 
   beforeAll(async () => {
+    onNimiSessionReady({
+      aiConfig: {
+        get: async ({ slotId }: { slotId: string }) => ({
+          effectiveSelections:
+            slotId === "main"
+              ? [
+                  {
+                    capabilityContract: "text.generate",
+                    state: "ready",
+                    capabilityProfile: { contextWindowTokens },
+                  },
+                ]
+              : [],
+        }),
+      },
+    } as unknown as Parameters<typeof onNimiSessionReady>[0]);
     harness = await setupHybridChatHarness({
       electronMock: h,
       autoApprove: true,
-      provider: { id: "custom::testing" },
       settings: { isTestMode: true },
     });
   }, 60_000);
@@ -67,11 +74,12 @@ describe("context limit banner (integration)", () => {
   });
 
   afterAll(async () => {
+    invalidateNimiSession();
     await harness?.dispose();
   });
 
   it("shows the near-limit warning and summarizes into a new chat", async () => {
-    await setContextWindow(harness, 128_000);
+    contextWindowTokens = 128_000;
     const originalChatId = await harness.createChat();
     harness.mount({ chatId: originalChatId });
 
@@ -124,7 +132,7 @@ describe("context limit banner (integration)", () => {
   }, 60_000);
 
   it("shows the long-context cost warning for large context models", async () => {
-    await setContextWindow(harness, 1_000_000);
+    contextWindowTokens = 1_000_000;
     const chatId = await harness.createChat();
     harness.mount({ chatId });
 
@@ -145,7 +153,7 @@ describe("context limit banner (integration)", () => {
   }, 60_000);
 
   it("does not show the banner while safely within the context window", async () => {
-    await setContextWindow(harness, 128_000);
+    contextWindowTokens = 128_000;
     const chatId = await harness.createChat();
     harness.mount({ chatId });
 
@@ -252,55 +260,50 @@ describe("context limit banner (integration)", () => {
     expect(result.messageHistoryTokens).toBeGreaterThan(1_000);
   });
 
-  it("excludes shell guidance and declarations from free-model token counts", async () => {
-    const chatId = await harness.createChat();
-    await harness.db
-      .update(chats)
-      .set({
-        chatMode: "local-agent",
-        modelSelection: {
-          provider: "auto",
-          name: "free-pro",
-          effortLevel: "default",
-        },
-      })
-      .where(eq(chats.id, chatId));
-    const original = readSettings();
-    try {
-      writeSettings({
-        enableDyadPro: true,
-        providerSettings: {
-          ...original.providerSettings,
-          auto: { apiKey: { value: "test-key" } },
-        },
-        enableShellTool: false,
-      });
-      const freeWithoutShell = await countTokens(chatId);
-      writeSettings({ enableShellTool: true });
-      const freeWithShell = await countTokens(chatId);
-      expect(freeWithShell.systemPromptTokens).toBe(
-        freeWithoutShell.systemPromptTokens,
-      );
+  it.each([
+    { provider: "auto", name: "free-pro" },
+    { provider: "custom::testing", name: "test-model" },
+  ])(
+    "counts shell tools by current Dyad access instead of a saved $name choice",
+    async (historical) => {
+      const chatId = await harness.createChat();
       await harness.db
         .update(chats)
         .set({
-          modelSelection: {
-            provider: "custom::testing",
-            name: "test-model",
-            effortLevel: "default",
-          },
+          chatMode: "local-agent",
+          modelSelection: { ...historical, effortLevel: "default" },
         })
         .where(eq(chats.id, chatId));
-      const paidWithShell = await countTokens(chatId);
-      writeSettings({ enableShellTool: false });
-      const paidWithoutShell = await countTokens(chatId);
-      expect(paidWithShell.systemPromptTokens).toBeGreaterThan(
-        paidWithoutShell.systemPromptTokens,
-      );
-    } finally {
-      writeSettings(original);
-    }
-  });
+
+      const original = readSettings();
+      try {
+        writeSettings({
+          enableDyadPro: false,
+          providerSettings: {
+            ...original.providerSettings,
+            auto: { apiKey: { value: "test-key" } },
+          },
+          enableShellTool: false,
+        });
+        const disabled = await countTokens(chatId);
+        writeSettings({ enableShellTool: true });
+        const stillUnavailable = await countTokens(chatId);
+        expect(stillUnavailable.systemPromptTokens).toBe(
+          disabled.systemPromptTokens,
+        );
+
+        writeSettings({ enableDyadPro: true });
+        const enabled = await countTokens(chatId);
+        writeSettings({ enableShellTool: false });
+        const optedOut = await countTokens(chatId);
+        expect(enabled.systemPromptTokens).toBeGreaterThan(
+          optedOut.systemPromptTokens,
+        );
+      } finally {
+        writeSettings(original);
+      }
+    },
+  );
 
   it("counts the blueprint prompt for the current blueprint and questionnaire state", async () => {
     const chatId = await harness.createChat();

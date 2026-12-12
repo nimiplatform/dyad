@@ -33,7 +33,6 @@ describe("prompts submitted during undo", () => {
     });
   }, 60_000);
   afterEach(() => {
-    vi.restoreAllMocks();
     cleanup();
   });
   afterAll(async () => {
@@ -109,6 +108,7 @@ describe("prompts submitted during undo", () => {
         );
       } finally {
         releaseUndo();
+        blockedUndo.mockRestore();
         await harness.bridge.settleInFlight();
       }
     },

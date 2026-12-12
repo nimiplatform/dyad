@@ -1,15 +1,7 @@
-// Migrated from e2e-tests/local_agent_code_search.spec.ts, then converted from
-// the node chat-flow harness to the HYBRID harness (real <ChatPanel> over the
-// real IPC stack).
-//
-// Exercises the local-agent code_search tool end-to-end: the fixture streams a
-// code_search tool call, the real tool extracts the codebase and POSTs it to
-// the (fake) Dyad Engine /tools/code-search endpoint, and the resulting
-// <dyad-code-search> XML with the relevant files lands in the assistant
-// message — now also asserted as the rendered Code Search tool card in the
-// DOM. code_search requires Dyad Pro and uses the harness fake server via
-// `engine: true`.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+// Exercise the real code-search tool, ranking, IPC, persistence and tool card.
+// Only the model response and the embeddings are supplied by the harness.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { invalidateNimiSession, onNimiSessionReady } from "@/main/nimi-session";
 
 import { screen, waitFor } from "@testing-library/react";
 
@@ -39,10 +31,32 @@ describe("local-agent code_search (integration)", () => {
   }, 60_000);
 
   afterAll(async () => {
+    invalidateNimiSession();
     await harness?.dispose();
   });
 
-  it("searches the codebase via the engine code-search endpoint", async () => {
+  it("ranks project files through the selected Nimi embedding model", async () => {
+    const execute = vi.fn(
+      async ({ inputs, purpose }: { inputs: string[]; purpose: string }) => ({
+        output: {
+          type: "text-embed",
+          spaceId: "test-project",
+          vectors: inputs.map((text) => {
+            if (
+              purpose === "retrieval-query" ||
+              text.startsWith("src/App.tsx\n")
+            )
+              return [1, 0];
+            if (text.startsWith("src/main.tsx\n")) return [1, 1];
+            return [0, 1];
+          }),
+        },
+      }),
+    );
+    onNimiSessionReady({
+      aiConfig: { get: async () => ({ effectiveSelections: [] }) },
+      ai: { scenario: { execute } },
+    } as unknown as Parameters<typeof onNimiSessionReady>[0]);
     harness.mount();
 
     await waitFor(
@@ -94,19 +108,34 @@ describe("local-agent code_search (integration)", () => {
       "I found the relevant files! The main React component is in src/App.tsx which handles the app rendering.",
     );
 
-    // The completed tool XML holds the fake engine's result: the first three
-    // codebase files echoed back as relevant paths.
+    expect(execute).toHaveBeenCalledWith(
+      {
+        type: "text-embed",
+        inputs: ["React component rendering"],
+        purpose: "retrieval-query",
+      },
+      expect.objectContaining({ selection: { slotId: "embed" } }),
+    );
+    expect(execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "text-embed",
+        purpose: "retrieval-document",
+      }),
+      expect.objectContaining({ selection: { slotId: "embed" } }),
+    );
     const xmlMatch = content.match(
       /<dyad-code-search query="React component rendering">([\s\S]*?)<\/dyad-code-search>/,
     );
     expect(xmlMatch).not.toBeNull();
     const resultText = xmlMatch![1];
     expect(resultText).not.toContain("No relevant files found.");
-    // Three " - <path>" entries from the fake endpoint (slice(0, 3)).
     const entries = resultText
       .split("\n")
       .filter((line) => line.startsWith(" - "));
-    expect(entries).toHaveLength(3);
+    expect(entries[0]).toBe(" - src/App.tsx");
+    expect(entries[1]).toBe(" - src/main.tsx");
+    expect(entries.length).toBeLessThanOrEqual(10);
+    expect(new Set(entries).size).toBe(entries.length);
 
     // Every channel the UI invoked had a real handler.
     expect([...harness.bridge.missingChannels]).toEqual([]);

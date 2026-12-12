@@ -11,8 +11,8 @@ import {
 import type { LanguageModel } from "ai";
 import log from "electron-log";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
-import { DYAD_INTERNAL_REQUEST_ID_HEADER } from "./provider_options";
 
+const DYAD_INTERNAL_REQUEST_ID_HEADER = "x-dyad-internal-request-id";
 const logger = log.scope("fallback_model");
 const MAX_LOG_FIELD_LENGTH = 500;
 const DEFAULT_RETRY_DELAY_MS = 500;

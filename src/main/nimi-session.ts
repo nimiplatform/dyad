@@ -22,3 +22,18 @@ export function captureNimiSession() {
   if (!active) throw new Error("Connect Dyad to Nimi Home to continue.");
   return active;
 }
+
+export const DYAD_TEXT_SLOT_ID = "main";
+
+/** The composer can estimate a draft before a model is configured. */
+export async function selectedContextWindow() {
+  const session = active;
+  if (!session) return undefined;
+  const { effectiveSelections } = await session.services.aiConfig.get({
+    slotId: DYAD_TEXT_SLOT_ID,
+  });
+  session.signal.throwIfAborted();
+  return effectiveSelections.find(
+    (s) => s.capabilityContract === "text.generate" && s.state === "ready",
+  )?.capabilityProfile?.contextWindowTokens;
+}

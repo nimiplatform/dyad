@@ -29,7 +29,9 @@ export function ClaudeCodeSubscriptionMenu({
   onRefresh(): void;
 }) {
   const [open, setOpen] = useState(false);
-  const enablement = useMutation({ mutationFn: onEnabledChange });
+  const enablement = useMutation({
+    mutationFn: (enabled: boolean) => onEnabledChange(enabled),
+  });
   return (
     <DropdownMenuSub open={open} onOpenChange={setOpen}>
       <DropdownMenuSubTrigger

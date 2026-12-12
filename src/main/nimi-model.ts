@@ -3,9 +3,7 @@ import type {
   LanguageModelV4CallOptions,
 } from "@ai-sdk/provider";
 import { createNimiLocalAppVercelLanguageModel } from "@nimiplatform/sdk-adapter-vercel-ai";
-import { captureNimiSession } from "./nimi-session";
-
-export const DYAD_TEXT_SLOT_ID = "main";
+import { captureNimiSession, DYAD_TEXT_SLOT_ID } from "./nimi-session";
 
 export async function createDyadTextModel(): Promise<
   LanguageModelV4 & { readonly supportsPdf: boolean }
@@ -44,7 +42,8 @@ export async function createDyadTextModel(): Promise<
       ? {
           selection: {
             expectedRevision,
-            ...(resource?.oneofKind === "local" && selection.localLoadoutRevision
+            ...(resource?.oneofKind === "local" &&
+            selection.localLoadoutRevision
               ? {
                   expectedLocalLoadoutRef: resource.local.loadoutRef,
                   expectedLocalLoadoutRevision: selection.localLoadoutRevision,

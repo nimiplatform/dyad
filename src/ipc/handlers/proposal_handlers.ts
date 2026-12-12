@@ -305,10 +305,6 @@ const getProposalHandler = async (
       });
 
       if (latestAssistantMessage && chat) {
-        const storedSettings = readSettings();
-        const selectedModel = chat.modelSelection
-          ? await normalizeModelSelection(chat.modelSelection)
-          : await resolveDefaultModelSelection(storedSettings);
         // Calculate total tokens from message history
         const messagesTokenCount = estimateMessagesTokens(chat.messages);
 
@@ -322,10 +318,7 @@ const getProposalHandler = async (
         );
 
         const totalTokens = messagesTokenCount + codebaseTokenCount;
-        const contextWindow = Math.min(
-          await getContextWindow(selectedModel),
-          100_000,
-        );
+        const contextWindow = Math.min(await getContextWindow(), 100_000);
         logger.debug(
           `Token usage: ${totalTokens}/${contextWindow} (${(totalTokens / contextWindow) * 100}%)`,
         );

@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
@@ -118,6 +126,28 @@ describe("settings actions (integration)", () => {
 
   it("validates Dyad Pro keys before saving provider settings", async () => {
     resetSettings();
+    const originalFetch = globalThis.fetch;
+    const subscription = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url, init) => {
+        if (url !== "https://academy.dyad.sh/api/desktop/subscription-status") {
+          return originalFetch(url, init);
+        }
+        if (
+          new Headers(init?.headers).get("authorization") !==
+          "Bearer testdyadkey"
+        ) {
+          return new Response(null, { status: 401 });
+        }
+        return Response.json({
+          alert: null,
+          effectiveAt: null,
+          actionUrl: null,
+        });
+      });
+    onTestFinished(() => {
+      subscription.mockRestore();
+    });
 
     harness.mountSurface({
       route: "/settings/providers/$provider",
@@ -135,6 +165,7 @@ describe("settings actions (integration)", () => {
       within(dialog).getByRole("heading", { name: "API key rejected" }),
     ).toBeTruthy();
     expect(within(dialog).getByText(/Dyad rejected this API key/)).toBeTruthy();
+    expect(within(dialog).queryByText("Keep invalid API key")).toBeNull();
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Try another API key" }),
     );

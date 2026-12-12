@@ -2,15 +2,12 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useAtom, useAtomValue } from "jotai";
 import {
-  attachmentsAtom,
   hasManuallySelectedChatModeAtom,
   homeChatInputValueAtom,
-  homeSelectedAppAtom,
 } from "../atoms/chatAtoms";
 import { useSettings } from "@/hooks/useSettings";
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { HomeChatInput } from "@/components/chat/HomeChatInput";
-import { usePostHog } from "posthog-js/react";
 import { PrivacyBanner } from "@/components/TelemetryBanner";
 import { INSPIRATION_PROMPTS } from "@/prompts/inspiration_prompts";
 
@@ -25,8 +22,7 @@ import {
   FREE_PRO_MODEL_FALLBACK_CHAT_MODE,
   isFreeProBuildModeCombination,
 } from "@/lib/freeProModel";
-import { useLanguageModelProviders } from "@/hooks/useLanguageModelProviders";
-import { RefreshCw, Sparkles, Zap } from "lucide-react";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { ipc } from "@/ipc/types";
 import {
   useFirstPromptSaga,
@@ -43,18 +39,12 @@ export interface HomeSubmitOptions {
 export default function HomePage() {
   const { t } = useTranslation("home");
   const [inputValue, setInputValue] = useAtom(homeChatInputValueAtom);
-  const selectedApp = useAtomValue(homeSelectedAppAtom);
-  const attachments = useAtomValue(attachmentsAtom);
   const firstPromptSaga = useFirstPromptSaga();
   const sendFirstPrompt = useFirstPromptSend();
   const navigate = useNavigate();
   const search = useSearch({ from: "/" });
-  const { settings, envVars, loading: isSettingsLoading } = useSettings();
-  const { isAnyProviderSetup, isLoading: isLoadingLanguageModelProviders } =
-    useLanguageModelProviders();
+  const { settings, envVars } = useSettings();
   const hasDyadProApiKey = settings ? hasDyadProKey(settings) : false;
-  const hasConfiguredAiProvider =
-    !isLoadingLanguageModelProviders && isAnyProviderSetup();
   const homeInitialChatMode = useMemo<ChatMode | undefined>(() => {
     if (!settings) {
       return undefined;
@@ -62,8 +52,6 @@ export default function HomePage() {
 
     return getHomeDefaultChatMode(settings, envVars);
   }, [envVars, settings]);
-
-  const posthog = usePostHog();
 
   // Get the appId from search params
   const appId = search.appId ? Number(search.appId) : null;

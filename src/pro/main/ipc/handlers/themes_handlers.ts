@@ -30,13 +30,8 @@ import type {
   SaveThemeImageParams,
   SaveThemeImageResult,
   CleanupThemeImagesParams,
-  ThemeGenerationModelOption,
 } from "@/ipc/types";
 import { webCrawlResponseSchema } from "./local_agent/tools/web_crawl";
-import {
-  getThemeGenerationModelOptions,
-  resolveBuiltinModelAlias,
-} from "@/ipc/shared/remote_language_model_catalog";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { getDyadEngineBaseUrl } from "@/ipc/utils/dyad_engine_url";
 
@@ -324,13 +319,6 @@ export function registerThemesHandlers() {
       updatedAt: t.updatedAt,
     }));
   });
-
-  handle(
-    "get-theme-generation-model-options",
-    async (): Promise<ThemeGenerationModelOption[]> => {
-      return getThemeGenerationModelOptions();
-    },
-  );
 
   // Create custom theme
   handle(
@@ -651,22 +639,7 @@ Modern dark theme with purple accents for testing.
         );
       }
 
-      // Validate and map model selection
-      const selectedModel = await resolveBuiltinModelAlias(params.model);
-      if (!selectedModel) {
-        throw new Error(
-          `Invalid model selection: alias "${params.model}" could not be resolved`,
-        );
-      }
-
-      // Use the selected model for theme generation
-      const { modelClient } = await getModelClient(
-        {
-          provider: selectedModel.providerId,
-          name: selectedModel.apiName,
-        },
-        settings,
-      );
+      const { modelClient } = await getModelClient();
 
       // Select system prompt based on generation mode
       const systemPrompt =
@@ -830,19 +803,14 @@ Modern theme extracted from website for testing.
         );
       }
 
-      // Validate and map model selection
-      const selectedModel = await resolveBuiltinModelAlias(params.model);
-      if (!selectedModel) {
-        throw new Error(
-          `Invalid model selection: alias "${params.model}" could not be resolved`,
-        );
-      }
-
       // Get API key for Dyad Engine
       const apiKey = settings.providerSettings?.auto?.apiKey?.value;
       if (!apiKey) {
         throw new DyadError("Dyad Pro API key is required", DyadErrorKind.Auth);
       }
+
+      // Capture the selected model before asking the crawler to fetch the URL.
+      const { modelClient } = await getModelClient();
 
       // Crawl the website
       logger.log(`Crawling website for theme: ${params.url}`);
@@ -913,15 +881,6 @@ Modern theme extracted from website for testing.
       }
 
       logger.log(`Website crawled successfully: ${params.url}`);
-
-      // Use the selected model for theme generation
-      const { modelClient } = await getModelClient(
-        {
-          provider: selectedModel.providerId,
-          name: selectedModel.apiName,
-        },
-        settings,
-      );
 
       // Select system prompt based on generation mode
       const systemPrompt =

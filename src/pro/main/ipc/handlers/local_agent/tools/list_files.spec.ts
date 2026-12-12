@@ -387,6 +387,19 @@ describe("listFilesTool", () => {
       ).rejects.toThrow(/Unknown app_name 'does-not-exist'/);
     });
 
+    it("keeps ordinary files visible when the referenced project path has glob syntax", async () => {
+      const nested = path.join(otherAppDir, "sample[1]");
+      await fs.promises.mkdir(nested);
+      await fs.promises.writeFile(path.join(nested, "app.ts"), "export {};");
+      mockContext.referencedApps.set("sample", nested);
+
+      const result = await listFilesTool.execute(
+        { app_name: "sample", include_ignored: true },
+        mockContext,
+      );
+      expect(result).toContain("app.ts");
+    });
+
     it("excludes .dyad files from referenced apps even when include_ignored is true", async () => {
       mockContext.referencedApps.set("other-app", otherAppDir);
       const result = await listFilesTool.execute(

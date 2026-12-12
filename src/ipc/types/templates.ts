@@ -115,9 +115,6 @@ export type DeleteCustomThemeParams = z.infer<
 export const ThemeGenerationModeSchema = z.enum(["inspired", "high-fidelity"]);
 export type ThemeGenerationMode = z.infer<typeof ThemeGenerationModeSchema>;
 
-export const ThemeGenerationModelSchema = z.string().min(1);
-export type ThemeGenerationModel = z.infer<typeof ThemeGenerationModelSchema>;
-
 export const ThemeGenerationModelOptionSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -138,7 +135,6 @@ export const GenerateThemePromptParamsSchema = z.object({
   imagePaths: z.array(z.string()),
   keywords: z.string(),
   generationMode: ThemeGenerationModeSchema,
-  model: ThemeGenerationModelSchema,
 });
 
 export type GenerateThemePromptParams = z.infer<
@@ -171,7 +167,6 @@ export const GenerateThemeFromUrlParamsSchema = z.object({
     ),
   keywords: z.string(),
   generationMode: ThemeGenerationModeSchema,
-  model: ThemeGenerationModelSchema,
 });
 
 export type GenerateThemeFromUrlParams = z.infer<
@@ -239,12 +234,6 @@ export const templateContracts = {
     channel: "get-custom-themes",
     input: z.void(),
     output: z.array(CustomThemeSchema),
-  }),
-
-  getThemeGenerationModelOptions: defineContract({
-    channel: "get-theme-generation-model-options",
-    input: z.void(),
-    output: z.array(ThemeGenerationModelOptionSchema),
   }),
 
   createCustomTheme: defineContract({

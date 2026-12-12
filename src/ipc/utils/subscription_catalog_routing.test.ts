@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { LanguageModelV3 } from "@ai-sdk/provider";
+import { generateText, streamText } from "ai";
+import { MockLanguageModelV4 } from "ai/test";
+import { createDyadTextModel } from "@/main/nimi-model";
+import { normalizeModelSelection } from "./model_effort";
+
+vi.mock("@/main/nimi-model", () => ({ createDyadTextModel: vi.fn() }));
 import type { UserSettings } from "@/lib/schemas";
 import { DyadErrorKind } from "@/errors/dyad_error";
 
@@ -81,7 +86,7 @@ it.each([
   ["empty", "auto", "stream"],
   ["error", "auto", "stream"],
 ] as const)(
-  "surfaces rejection of a %s-catalog fallback in %s/%s without Pro inference",
+  "keeps a rejected Nimi turn off the %s subscription catalog for %s/%s",
   async (catalogFailure, selection, method) => {
     const paidFetch = vi.fn(async () => {
       throw new Error("Unexpected Pro request");
@@ -112,36 +117,53 @@ it.each([
         account,
       ),
     ).toBe(true);
-    const { modelClient } = await getModelClient(
+    const previous =
       selection === "auto"
         ? { provider: "auto", name: "auto" }
-        : { provider: "openai", name: "gpt-fallback" },
-      settings,
-    );
-    if (selection === "auto") {
-      // Pro is a real available candidate; a passing test must prove it is not attempted.
-      expect(
-        (
-          modelClient.model as unknown as {
-            settings: { allowFallback: boolean[] };
-          }
-        ).settings.allowFallback,
-      ).toEqual([false, true]);
-    }
-    const model = modelClient.model as LanguageModelV3;
-    await expect(
-      method === "stream"
-        ? model.doStream({ prompt: [] })
-        : model.doGenerate({ prompt: [] }),
-    ).rejects.toMatchObject({
-      kind: DyadErrorKind.Validation,
-      message: expect.stringContaining("Model is not available"),
+        : { provider: "openai", name: "gpt-fallback" };
+    const normalized = await normalizeModelSelection({
+      ...previous,
+      effortLevel: "default",
     });
+    const rejected = vi.fn(async (): Promise<never> => {
+      throw Object.assign(new Error("Model is not available"), {
+        kind: DyadErrorKind.Validation,
+      });
+    });
+    const model = Object.assign(
+      new MockLanguageModelV4({ doGenerate: rejected, doStream: rejected }),
+      { supportsPdf: false },
+    );
+    vi.mocked(createDyadTextModel).mockResolvedValueOnce(model);
+    const { modelClient, runtimeModel } = await getModelClient();
+    expect(normalized).toMatchObject(runtimeModel);
+    const request = {
+      model: modelClient.model,
+      prompt: "Hello",
+      maxRetries: 0,
+    };
+    const expectedFailure = {
+      kind: DyadErrorKind.Validation,
+      message: "Model is not available",
+    };
+    if (method === "stream") {
+      const onError = vi.fn();
+      const stream = streamText({ ...request, onError });
+      await stream.consumeStream();
+      expect(onError).toHaveBeenCalledWith({
+        error: expect.objectContaining(expectedFailure),
+      });
+    } else {
+      await expect(generateText(request)).rejects.toMatchObject(
+        expectedFailure,
+      );
+    }
+    expect(rejected).toHaveBeenCalledTimes(1);
     expect(
       subscriptionFetch.mock.calls.filter(([url]) =>
         url.includes("/responses"),
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(paidFetch).not.toHaveBeenCalled();
     expect(
       (await getSubscriptionAccount({ includeUsage: false })).models,

@@ -7,8 +7,6 @@ import {
   getInferenceSource,
   type InferenceSource,
 } from "@/shared/inference_source";
-import type { ExternalModelAdmission } from "@/ipc/services/external_model_admission";
-import type { AutoModelCandidates } from "@/ipc/services/auto_model_candidates";
 /**
  * Local Agent v2 Handler
  * Main orchestrator for tool-based agent mode with parallel execution
@@ -55,6 +53,7 @@ import { getDyadAppPath } from "@/paths/paths";
 import { detectFrameworkType } from "@/ipc/utils/framework_utils";
 import {
   getModelClient,
+  type ModelClientResult,
   modelClientSupportsPdfInput,
 } from "@/ipc/utils/get_model_client";
 import {
@@ -69,16 +68,7 @@ import {
   cancelOrphanedBaseStream,
   fastTextOutput,
 } from "@/ipc/utils/stream_text_utils";
-import {
-  estimateToolResultTokens,
-  getMaxTokens,
-  getTemperature,
-} from "@/ipc/utils/token_utils";
-import {
-  getProviderOptions,
-  getAiHeaders,
-  DYAD_INTERNAL_REQUEST_ID_HEADER,
-} from "@/ipc/utils/provider_options";
+import { estimateToolResultTokens } from "@/ipc/utils/token_utils";
 
 import {
   AgentToolName,
@@ -652,8 +642,7 @@ export async function handleLocalAgentStream(
     messageOverride,
     settingsOverride,
     modelSelectionOverride,
-    autoModelCandidates,
-    externalModelAdmission,
+    modelBinding,
     freeModelMode,
     toolProfile = "agent",
     preCommitHookAvailable = false,
@@ -684,8 +673,7 @@ export async function handleLocalAgentStream(
     messageOverride?: ModelMessage[];
     settingsOverride?: UserSettings;
     modelSelectionOverride?: ModelSelection;
-    autoModelCandidates?: AutoModelCandidates;
-    externalModelAdmission?: ExternalModelAdmission;
+    modelBinding?: ModelClientResult;
     freeModelMode?: boolean;
     /** Fail-closed tool and orchestration surface for this mode. */
     toolProfile?: "agent" | "build";
@@ -942,7 +930,6 @@ export async function handleLocalAgentStream(
           ? "now"
           : "before-latest-user",
         abortSignal: abortController.signal,
-        settingsOverride: settings,
       },
     );
     if (compactionResult.skipped) {
@@ -1021,12 +1008,8 @@ export async function handleLocalAgentStream(
   try {
     stallWatchdog.setPhase("creating model client");
     // Get model client
-    const { modelClient, runtimeModel, isEngineEnabled } = await getModelClient(
-      settings.selectedModel,
-      settings,
-      selectedModel,
-      { chatId: req.chatId, autoModelCandidates, externalModelAdmission },
-    );
+    const { modelClient, runtimeModel, isEngineEnabled } =
+      modelBinding ?? (await getModelClient());
 
     currentInferenceSource = () =>
       getInferenceSource(
@@ -1383,9 +1366,6 @@ export async function handleLocalAgentStream(
     let compactedMidTurn = false;
     let compactionFailedMidTurn = false;
 
-    const maxOutputTokens = await getMaxTokens(settings.selectedModel);
-    const temperature = await getTemperature(settings.selectedModel);
-
     // Run one or more generation passes. If the model emits a chat message while
     // there are still incomplete todos, we append a reminder and do another pass.
     const maxTodoFollowUpLoops = 1;
@@ -1503,8 +1483,6 @@ export async function handleLocalAgentStream(
           const streamResult = streamText({
             output: fastTextOutput(),
             model: modelClient.model,
-            maxOutputTokens,
-            temperature,
             maxRetries: 2,
             system: systemPrompt,
             messages: sanitizedAttemptMessages,
@@ -1536,7 +1514,6 @@ export async function handleLocalAgentStream(
             // doesn't persist dynamically injected messages in its internal state.
             // We track the insertion index so messages appear at the same position each step.
             prepareStep: async (options) => {
-
               if (
                 !messageOverride &&
                 compactBeforeNextStep &&
@@ -1620,7 +1597,10 @@ export async function handleLocalAgentStream(
 
               const stepOptions = {
                 ...options,
-                messages: messagesForAgentStep(compactedBaseMessages ?? sanitizedAttemptMessages, options.steps),
+                messages: messagesForAgentStep(
+                  compactedBaseMessages ?? sanitizedAttemptMessages,
+                  options.steps,
+                ),
               };
 
               const previousInjectionCount = allInjectedMessages.length;
@@ -1645,9 +1625,7 @@ export async function handleLocalAgentStream(
               // injections/cleanups to apply. If we already replaced the base
               // message history (e.g., after mid-turn compaction), we still need
               // to return the updated options.
-              let result =
-                preparedStep ??
-                { messages: stepOptions.messages };
+              let result = preparedStep ?? { messages: stepOptions.messages };
 
               // Defensive: ensure injected user messages and split tool result
               // messages don't break tool_use/tool_result pairing. This also
@@ -3025,7 +3003,10 @@ async function getMcpTools(
                     ? args.join(" ")
                     : JSON.stringify(args).slice(0, 500);
 
-              const toolDescription = describeRegisteredTool(mcpTool.description, execCtx.context);
+              const toolDescription = describeRegisteredTool(
+                mcpTool.description,
+                execCtx.context,
+              );
               const autoApprove = buildMcpAutoApprove({
                 signal: ctx.abortSignal,
                 settings: ctx.inferenceSettings ?? readSettings(),

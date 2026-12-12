@@ -27,7 +27,5 @@ it("preserves the original model attribution in a continued legacy chat", () => 
   expect(assistantAttribution("claude-code", "sonnet")).toBe(
     "Claude Code (sonnet)",
   );
-  expect(assistantAttribution("claude-code", "text.generate")).toBe(
-    "Nimi (text.generate)",
-  );
+  expect(assistantAttribution("claude-code", "text.generate")).toBe("Nimi");
 });

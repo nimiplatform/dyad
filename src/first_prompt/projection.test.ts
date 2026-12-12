@@ -24,7 +24,7 @@ describe("first-prompt projection", () => {
     },
   );
 
-  it("does not arm a manage-only empty payload", () => {
+  it("does not dispatch an empty payload when model setup finishes", () => {
     expect(
       projectFirstPromptState({
         type: "awaitingProviderSetup",
@@ -33,7 +33,7 @@ describe("first-prompt projection", () => {
           attachments: [],
           isChatModeExplicit: false,
         },
-        reason: "manual",
+        reason: "missing-provider",
       }),
     ).toEqual({
       phase: "awaitingProviderSetup",

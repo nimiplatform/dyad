@@ -6,14 +6,11 @@ import { DyadErrorKind } from "@/errors/dyad_error";
 import { ProviderSettingsPage } from "./ProviderSettingsPage";
 
 const mocks = vi.hoisted(() => ({
-  anyProviderSetup: false,
-  hasArmedPayload: false,
   navigate: vi.fn(),
   routerBack: vi.fn(),
   updateSettings: vi.fn(),
   validateProviderApiKey: vi.fn(),
   openExternalUrl: vi.fn(),
-  sendFirstPrompt: vi.fn(),
   settings: {
     providerSettings: {},
     enableDyadPro: false,
@@ -61,21 +58,6 @@ vi.mock("@/hooks/useLanguageModelProviders", () => ({
     ],
     isLoading: false,
     error: null,
-    isAnyProviderSetup: () => mocks.anyProviderSetup,
-  }),
-}));
-
-vi.mock("jotai", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("jotai")>()),
-  useAtomValue: () => ({ hasArmedPayload: mocks.hasArmedPayload }),
-}));
-
-vi.mock("@/first_prompt/FirstPromptProvider", () => ({
-  useFirstPromptProviderResume: () => mocks.sendFirstPrompt,
-  useFirstPromptSaga: () => ({
-    phase: "idle",
-    hasArmedPayload: mocks.hasArmedPayload,
-    isExistingAppSubmission: false,
   }),
 }));
 
@@ -111,8 +93,12 @@ function renderProviderSettingsPage(provider = "google") {
   });
 }
 
-async function saveApiKey(providerName = "Google", provider = "google") {
-  fireEvent.change(screen.getByLabelText(`Set ${providerName} API Key`), {
+async function saveApiKey(
+  providerName = "Google",
+  provider = "google",
+  action: "Set" | "Update" = "Set",
+) {
+  fireEvent.change(screen.getByLabelText(`${action} ${providerName} API Key`), {
     target: { value: "test-google-key" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save Key" }));
@@ -127,14 +113,11 @@ async function saveApiKey(providerName = "Google", provider = "google") {
 
 describe("ProviderSettingsPage", () => {
   beforeEach(() => {
-    mocks.anyProviderSetup = false;
-    mocks.hasArmedPayload = false;
     mocks.navigate.mockReset();
     mocks.routerBack.mockReset();
     mocks.updateSettings.mockReset();
     mocks.validateProviderApiKey.mockReset();
     mocks.openExternalUrl.mockReset();
-    mocks.sendFirstPrompt.mockReset();
     mocks.settings = {
       providerSettings: {},
       enableDyadPro: false,
@@ -154,60 +137,47 @@ describe("ProviderSettingsPage", () => {
     expect(screen.queryByText("API key check failed")).toBeNull();
   });
 
-  it("notifies the first-prompt saga after saving the first provider", async () => {
-    mocks.hasArmedPayload = true;
-    mocks.validateProviderApiKey.mockResolvedValue(undefined);
-    mocks.updateSettings.mockResolvedValue(undefined);
-
-    renderProviderSettingsPage();
-    await saveApiKey();
-
-    await waitFor(() =>
-      expect(mocks.sendFirstPrompt).toHaveBeenCalledWith({
-        providerSettings: {
-          google: { apiKey: { value: "test-google-key" } },
-        },
-        enableDyadPro: false,
-        defaultChatMode: "build",
-      }),
-    );
-    expect(mocks.navigate).not.toHaveBeenCalledWith({
-      to: "/",
-      search: {},
-      replace: true,
-    });
-  });
-
-  it("resumes an implicit first prompt with the new Dyad Pro default", async () => {
-    mocks.hasArmedPayload = true;
+  it("updates the subscription without changing the model or navigating away", async () => {
     mocks.validateProviderApiKey.mockResolvedValue(undefined);
     mocks.updateSettings.mockResolvedValue(undefined);
 
     renderProviderSettingsPage("auto");
     await saveApiKey("Dyad", "auto");
-
     await waitFor(() =>
-      expect(mocks.sendFirstPrompt).toHaveBeenCalledWith({
-        providerSettings: {
-          auto: { apiKey: { value: "test-google-key" } },
-        },
+      expect(mocks.updateSettings).toHaveBeenCalledWith({
+        providerSettings: { auto: { apiKey: { value: "test-google-key" } } },
         enableDyadPro: true,
         defaultChatMode: "local-agent",
       }),
     );
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(screen.queryByText("AI access is ready")).toBeNull();
   });
 
-  it("does not auto-submit when replacing an existing provider key", async () => {
-    mocks.anyProviderSetup = true;
-    mocks.hasArmedPayload = true;
+  it("keeps an existing chat mode when renewing Dyad Pro", async () => {
+    mocks.settings.providerSettings = {
+      auto: { apiKey: { value: "old-test-key" } },
+    };
     mocks.validateProviderApiKey.mockResolvedValue(undefined);
     mocks.updateSettings.mockResolvedValue(undefined);
-
-    renderProviderSettingsPage();
-    await saveApiKey();
-
+    renderProviderSettingsPage("auto");
+    await saveApiKey("Dyad", "auto", "Update");
     await waitFor(() => expect(mocks.updateSettings).toHaveBeenCalled());
-    expect(mocks.sendFirstPrompt).not.toHaveBeenCalled();
+    expect(mocks.updateSettings.mock.calls[0][0]).not.toHaveProperty(
+      "defaultChatMode",
+    );
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it("keeps a rejected Dyad subscription out of settings", async () => {
+    mocks.validateProviderApiKey.mockRejectedValue(
+      validationError("Dyad rejected this API key.", DyadErrorKind.Auth),
+    );
+    renderProviderSettingsPage("auto");
+    await saveApiKey("Dyad", "auto");
+    expect(await screen.findByText("API key rejected")).toBeTruthy();
+    expect(screen.queryByText("Keep invalid API key")).toBeNull();
+    expect(mocks.updateSettings).not.toHaveBeenCalled();
   });
 
   it("nudges toward Paste & Save after returning from the provider website", async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { LanguageModelV3 } from "@ai-sdk/provider";
+import { subscriptionBillingKey } from "./subscription_billing";
 import type { UserSettings } from "@/lib/schemas";
 import { DyadErrorKind } from "@/errors/dyad_error";
 const mocks = vi.hoisted(() => ({ credits: vi.fn(), key: "checked-dyad-key" }));
@@ -61,14 +61,15 @@ import {
 import {
   startExternalModelUsage,
   interruptExternalModelUsage,
+  finishExternalModelUsage,
 } from "./external_model_usage";
-import {
-  getModelClient,
-  setModelClientFetchForTesting,
-} from "../utils/get_model_client";
 import type { AutoModelCandidates } from "./auto_model_candidates";
 
 const signal = () => new AbortController().signal;
+const usage = {
+  inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 1, text: 1, reasoning: 0 },
+};
 const balance = () =>
   new Response(
     JSON.stringify({
@@ -97,10 +98,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  setModelClientFetchForTesting(undefined);
 });
 
-it.each(["openai", "ollama", "lmstudio", "custom", "auto"])(
+it.each(["openai", "ollama", "lmstudio", "custom"])(
   "%s carries preflight admission into exactly its first external request",
   async (provider) => {
     const candidates: AutoModelCandidates = new Map();
@@ -108,7 +108,7 @@ it.each(["openai", "ollama", "lmstudio", "custom", "auto"])(
     const admitted = await preflightSubscriptionTurn(
       {
         provider,
-        name: provider === "auto" ? "auto" : "test-model",
+        name: "test-model",
         effortLevel: "medium",
       },
       settings(),
@@ -119,34 +119,36 @@ it.each(["openai", "ollama", "lmstudio", "custom", "auto"])(
     expect(mocks.credits).toHaveBeenCalledTimes(1);
     // A duplicate post-acceptance lookup would now reject the accepted turn.
     mocks.credits.mockImplementation(async () => denied());
-    const inference = vi.fn(
-      async () =>
-        new Response("", { headers: { "Content-Type": "text/event-stream" } }),
-    );
-    vi.stubGlobal("fetch", inference);
-    setModelClientFetchForTesting(inference);
-    const createClient = async () =>
-      (
-        await getModelClient(admitted.model, settings(), admitted.model, {
-          chatId: 42,
-          autoModelCandidates: candidates,
-          externalModelAdmission: admitted.externalModelAdmission,
-        })
-      ).modelClient.model as LanguageModelV3;
-    const first = await (
-      await createClient()
-    ).doStream({ prompt: [], abortSignal: turnSignal });
-    await first.stream.cancel();
-    expect(inference).toHaveBeenCalledTimes(1);
+    const start = () =>
+      startExternalModelUsage(
+        admitted.model.name,
+        turnSignal,
+        billing,
+        mocks.key,
+        admitted.externalModelAdmission,
+      );
+    const first = await start();
+    expect(first).toBeDefined();
+    interruptExternalModelUsage(first, true);
     expect(mocks.credits).toHaveBeenCalledTimes(1);
-    // Rebuilding the client must not recreate the admission for the next agent step.
-    await expect(
-      (await createClient()).doStream({ prompt: [], abortSignal: turnSignal }),
-    ).rejects.toMatchObject({ kind: DyadErrorKind.Precondition });
+    await expect(start()).rejects.toMatchObject({
+      kind: DyadErrorKind.Precondition,
+    });
     expect(mocks.credits).toHaveBeenCalledTimes(2);
-    expect(inference).toHaveBeenCalledTimes(1);
   },
 );
+
+it("does not reserve external usage for a Nimi-bound automatic choice", async () => {
+  const candidates: AutoModelCandidates = new Map();
+  const turn = await preflightSubscriptionTurn(
+    { provider: "auto", name: "auto", effortLevel: "medium" },
+    settings(),
+    signal(),
+    candidates,
+  );
+  expect(turn.externalModelAdmission).toBeUndefined();
+  expect(mocks.credits).not.toHaveBeenCalled();
+});
 
 it.each(["outage", "timeout", "malformed"])(
   "retains preflight's fail-open admission after %s",
@@ -290,60 +292,31 @@ it("does not honor admission after its turn is cancelled", async () => {
   ).rejects.toMatchObject({ kind: DyadErrorKind.Precondition });
 });
 
-it("subscription nonstreaming requests consume admission through their stream adapter", async () => {
+it("cannot reuse the admission after the first completed request", async () => {
   const admitted = await preflightSubscriptionTurn(
     { provider: "openai", name: "test-model", effortLevel: "medium" },
     settings(),
     signal(),
   );
   mocks.credits.mockImplementation(async () => denied());
-  const inference = vi.fn(
-    async () =>
-      new Response(
-        "data: " +
-          JSON.stringify({
-            type: "response.completed",
-            response: {
-              id: "response-test",
-              created_at: 1,
-              model: "test-model",
-              status: "completed",
-              output: [],
-              usage: {
-                input_tokens: 1,
-                output_tokens: 1,
-                input_tokens_details: { cached_tokens: 0 },
-              },
-            },
-          }) +
-          "\n\n",
-        { headers: { "Content-Type": "text/event-stream" } },
-      ),
-  );
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (url: string) =>
-      url.endsWith("/track-usage")
-        ? Response.json({ chargedUsd: 0 })
-        : inference(),
-    ),
-  );
-  const { modelClient } = await getModelClient(
-    admitted.model,
-    settings(),
-    admitted.model,
-    { chatId: 42, externalModelAdmission: admitted.externalModelAdmission },
-  );
-  const model = modelClient.model as LanguageModelV3;
-  await expect(model.doGenerate({ prompt: [] })).resolves.toMatchObject({
-    content: [],
-  });
-  expect(inference).toHaveBeenCalledTimes(1);
+  const reports = vi.fn(async () => Response.json({ chargedUsd: 0 }));
+  vi.stubGlobal("fetch", reports);
+  const start = () =>
+    startExternalModelUsage(
+      admitted.model.name,
+      signal(),
+      undefined,
+      mocks.key,
+      admitted.externalModelAdmission,
+    );
+  const id = await start();
+  await finishExternalModelUsage(id, admitted.model.name, usage);
+  expect(reports).toHaveBeenCalledTimes(1);
   expect(mocks.credits).toHaveBeenCalledTimes(1);
-  await expect(model.doGenerate({ prompt: [] })).rejects.toMatchObject({
+  await expect(start()).rejects.toMatchObject({
     kind: DyadErrorKind.Precondition,
   });
-  expect(inference).toHaveBeenCalledTimes(1);
+  expect(reports).toHaveBeenCalledTimes(1);
 });
 
 it("subscription requests cannot spend another account's admission after a settings change", async () => {
@@ -356,14 +329,14 @@ it("subscription requests cannot spend another account's admission after a setti
   mocks.credits.mockImplementation(async () => denied());
   const inference = vi.fn();
   vi.stubGlobal("fetch", inference);
-  const { modelClient } = await getModelClient(
-    admitted.model,
-    settings(),
-    admitted.model,
-    { chatId: 42, externalModelAdmission: admitted.externalModelAdmission },
-  );
   await expect(
-    (modelClient.model as LanguageModelV3).doStream({ prompt: [] }),
+    startExternalModelUsage(
+      admitted.model.name,
+      signal(),
+      undefined,
+      mocks.key,
+      admitted.externalModelAdmission,
+    ),
   ).rejects.toMatchObject({ kind: DyadErrorKind.Precondition });
   expect(mocks.credits.mock.calls[1][1].headers.Authorization).toBe(
     "Bearer changed-account-key",
@@ -385,48 +358,26 @@ it.each(
     const billed = enableDyadPro && selectedChatMode === "local-agent";
     const turnSettings = { ...settings(), selectedChatMode, enableDyadPro };
     if (!billed) mocks.credits.mockImplementation(async () => denied());
-    const requests = vi.fn(async (url: string) => {
-      if (url.endsWith("/track-usage"))
-        return Response.json({ chargedUsd: 0.1 });
-      return new Response(
-        `data: ${JSON.stringify({
-          type: "response.completed",
-          response: {
-            id: "response-test",
-            created_at: 1,
-            model: "test-model",
-            status: "completed",
-            output: [],
-            usage: {
-              input_tokens: 1,
-              output_tokens: 1,
-              input_tokens_details: { cached_tokens: 0 },
-            },
-          },
-        })}\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
-    });
+    const requests = vi.fn(async (_url: string) =>
+      Response.json({ chargedUsd: 0.1 }),
+    );
     vi.stubGlobal("fetch", requests);
     const admitted = await preflightSubscriptionTurn(
       { provider: "openai", name: "test-model", effortLevel: "medium" },
       turnSettings,
       signal(),
     );
-    const { modelClient } = await getModelClient(
-      admitted.model,
-      turnSettings,
-      admitted.model,
-      { chatId: 42, externalModelAdmission: admitted.externalModelAdmission },
-    );
-    const model = modelClient.model as LanguageModelV3;
-    // Exercise both the tool-loop stream and auxiliary nonstreaming adapter.
-    const stream = await model.doStream({ prompt: [] });
-    const reader = stream.stream.getReader();
-    while (!(await reader.read()).done) {
-      /* consume final usage */
+    // Check both steps at the usage service. Nimi inference never receives a billing credential.
+    for (let step = 0; step < 2; step++) {
+      const id = await startExternalModelUsage(
+        admitted.model.name,
+        signal(),
+        undefined,
+        subscriptionBillingKey(turnSettings),
+        admitted.externalModelAdmission,
+      );
+      await finishExternalModelUsage(id, admitted.model.name, usage);
     }
-    await model.doGenerate({ prompt: [] });
     expect(mocks.credits).toHaveBeenCalledTimes(billed ? 2 : 0);
     const reports = requests.mock.calls.filter(([url]) =>
       url.endsWith("/track-usage"),

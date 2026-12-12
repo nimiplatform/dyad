@@ -8,11 +8,9 @@ import { chatCancellationReason } from "../services/chat_cancellation_cause";
 import { modelForChatBackend } from "@/shared/execution_backend";
 import { isZipAttachmentName } from "@/shared/zip_attachments";
 import { isDotenvFilePath } from "@/utils/dotenv_redaction";
-import type { ExternalModelAdmission } from "../services/external_model_admission";
 import { awaitTurnPreflight } from "../services/await_turn_preflight";
-import type { AutoModelCandidates } from "../services/auto_model_candidates";
-import {
-} from "@/shared/execution_backend";
+import { IS_TEST_BUILD } from "../utils/test_utils";
+import {} from "@/shared/execution_backend";
 import { handleLocalAgentStream } from "@/pro/main/ipc/handlers/local_agent/local_agent_handler";
 import { v4 as uuidv4 } from "uuid";
 import { app, type IpcMainInvokeEvent, type WebContents } from "electron";
@@ -38,10 +36,7 @@ import { db } from "../../db";
 import { apps, chats, messages } from "../../db/schema";
 import { scheduleChatSearchIndexing } from "../../pro/main/ipc/handlers/local_agent/chat_search_indexer";
 import { and, eq, isNull } from "drizzle-orm";
-import {
-  hasSupabaseCredentialsForOrganization,
-  type SmartContextMode,
-} from "../../lib/schemas";
+import { hasSupabaseCredentialsForOrganization } from "../../lib/schemas";
 import {
   constructSystemPrompt,
   readAiRules,
@@ -78,7 +73,6 @@ import type {
 } from "@/chat_stream/protocol";
 import { DyadError, DyadErrorKind, isDyadError } from "@/errors/dyad_error";
 import {
-  CodebaseFile,
   extractCodebase,
   listCodebaseFileMetadata,
 } from "../../utils/codebase";
@@ -111,9 +105,7 @@ import fs from "node:fs";
 import * as path from "path";
 import * as crypto from "crypto";
 import { readFile, writeFile } from "fs/promises";
-import { getMaxTokens, getTemperature } from "../utils/token_utils";
 import { MAX_CHAT_TURNS_IN_CONTEXT } from "@/constants/settings_constants";
-import { getProviderOptions, getAiHeaders } from "../utils/provider_options";
 import { sanitizeMcpToolResult } from "../utils/mcp_result_sanitizer";
 import {
   createMcpTranscriptBudget,
@@ -197,10 +189,6 @@ import {
 } from "./free_agent_quota_handlers";
 import { AI_STREAMING_ERROR_MESSAGE_PREFIX } from "@/shared/texts";
 import { getCurrentCommitHash } from "../utils/git_utils";
-import {
-  processChatMessagesWithVersionedFiles as getVersionedFiles,
-  VersionedFiles,
-} from "../utils/versioned_codebase_context";
 import { getAiMessagesJsonIfWithinLimit } from "../utils/ai_messages_utils";
 import { readSettings, setSentinelActiveChat } from "@/main/settings";
 import { recordAppSizeForSession } from "@/main/last_session_store";
@@ -1776,9 +1764,7 @@ ${componentSnippet}
       const defaultAiUserPrompt =
         userPrompt + (attachmentInfo ? attachmentInfo : "");
 
-      const autoModelCandidates: AutoModelCandidates = new Map();
-      let externalModelAdmission: ExternalModelAdmission | undefined;
-      let redoModel: Awaited<ReturnType<typeof getModelClient>> | undefined;
+      const testResponse = IS_TEST_BUILD ? getTestResponse(req.prompt) : null;
       const readAdmissionChat = () => {
         const latestChat = db
           .select({
@@ -1812,14 +1798,12 @@ ${componentSnippet}
       };
       const retryAdmission = Symbol("retry-admission");
       const acceptTurn = async () => {
-        // Preflight can wait on remote catalogs, auth and credits. Keep those
-        // waits outside the queue lock so Stop and picker/queue edits can run.
+        // Resolve the selected model outside the queue lock so Stop can still run.
         while (true) {
           abortController.signal.throwIfAborted();
           const snapshot = readAdmissionChat();
           const sourceSettings = readAdmissionSettings();
           const attemptSettings = { ...baseSettings, ...sourceSettings };
-          const candidates: AutoModelCandidates = new Map();
           const prepared = await awaitTurnPreflight(
             (async () => {
               const model = snapshot.modelSelection
@@ -1829,11 +1813,11 @@ ${componentSnippet}
                     selectedModel: modelForChatBackend(chat, attemptSettings),
                   });
               abortController.signal.throwIfAborted();
-              // Keep the prior exchange intact when its replacement cannot start.
-              const replacement = req.redo && !isAcceptedReplay
-                ? await getModelClient(model, attemptSettings, model, {chatId: req.chatId})
-                : undefined;
-              return { model, replacement };
+              // A missing selection must not consume a prompt or replace an exchange.
+              const delivery = testResponse
+                ? { kind: "fixture" as const, text: testResponse }
+                : { kind: "model" as const, binding: await getModelClient() };
+              return { model, delivery };
             })().then(
               (result) => ({ ok: true as const, ...result }),
               (error) => ({ ok: false as const, error }),
@@ -1854,10 +1838,6 @@ ${componentSnippet}
             if (!prepared.ok) throw prepared.error;
             baseSettings = attemptSettings;
             selectedModel = prepared.model;
-            redoModel = prepared.replacement;
-            autoModelCandidates.clear();
-            for (const [alias, candidate] of candidates)
-              autoModelCandidates.set(alias, candidate);
             const latestResolution = await resolveChatModeForTurn({
               storedChatMode: latestChat.chatMode,
               requestedChatMode:
@@ -1921,7 +1901,10 @@ ${componentSnippet}
               });
             };
             if (freeAgentQuotaReservationId === null) {
-              return persistAcceptedTurn();
+              return {
+                turn: persistAcceptedTurn(),
+                delivery: prepared.delivery,
+              };
             }
 
             const reservationId = freeAgentQuotaReservationId;
@@ -1933,16 +1916,17 @@ ${componentSnippet}
             if (acceptedTurn.userMessageId !== null) {
               reservedFreeAgentQuotaMessageId = acceptedTurn.userMessageId;
             }
-            return acceptedTurn;
+            return { turn: acceptedTurn, delivery: prepared.delivery };
           });
           if (result !== retryAdmission) return result;
         }
       };
 
-      const acceptedTurn = await acceptTurn();
-      if (acceptedTurn === null) {
+      const acceptance = await acceptTurn();
+      if (acceptance === null) {
         return req.chatId;
       }
+      const { turn: acceptedTurn, delivery } = acceptance;
       mutatedPersistedChat = true;
 
       // Accept the user message and latch an implicit chat's first mode in one
@@ -2110,29 +2094,20 @@ ${componentSnippet}
       let fullResponse = "";
       let maxTokensUsed: number | undefined;
 
-      // Check if this is a test prompt
-      const testResponse = getTestResponse(req.prompt);
-
-      if (testResponse) {
-        // For test prompts, use the dedicated function
+      if (delivery.kind === "fixture") {
         fullResponse = await streamTestResponse(
           event,
           req.chatId,
           req.invocationRef,
           req.streamId,
-          testResponse,
+          delivery.text,
           abortController,
           placeholderAssistantMessage.id,
         );
       } else {
         // Normal AI processing for non-test prompts
         const { modelClient, isEngineEnabled, isSmartContextEnabled } =
-          redoModel ?? await getModelClient(
-            settings.selectedModel,
-            settings,
-            selectedModel,
-            { chatId: req.chatId, autoModelCandidates, externalModelAdmission },
-          );
+          delivery.binding;
 
         const isBuildMode = selectedChatMode === "build";
         const isLocalAgentMode = selectedChatMode === "local-agent";
@@ -2789,15 +2764,11 @@ This conversation includes one or more image attachments. When the user uploads 
           modelClient,
           tools,
           systemPromptOverride = systemPrompt,
-          dyadDisableFiles = false,
-          files,
         }: {
           chatMessages: ModelMessage[];
           modelClient: ModelClient;
-          files: CodebaseFile[];
           tools?: ToolSet;
           systemPromptOverride?: string;
-          dyadDisableFiles?: boolean;
         }) => {
           if (isEngineEnabled) {
             logger.log(
@@ -2807,18 +2778,6 @@ This conversation includes one or more image attachments. When the user uploads 
           } else {
             logger.log("sending AI request");
           }
-          let versionedFiles: VersionedFiles | undefined;
-          if (isDeepContextEnabled) {
-            versionedFiles = await getVersionedFiles({
-              files,
-              chatMessages,
-              appPath,
-            });
-          }
-          const smartContextMode: SmartContextMode = isDeepContextEnabled
-            ? "deep"
-            : "balanced";
-
           const streamResult = streamText({
             maxRetries: 2,
             model: modelClient.model,
@@ -2985,8 +2944,7 @@ This conversation includes one or more image attachments. When the user uploads 
               messageOverride: isSummarizeIntent ? chatMessages : undefined,
               settingsOverride: settings,
               modelSelectionOverride: selectedModel,
-              autoModelCandidates,
-              externalModelAdmission,
+              modelBinding: delivery.binding,
               freeModelMode,
               referencedApps: referencedAppsForAgent,
               currentTurnHasOnDiskAttachment:
@@ -3035,8 +2993,7 @@ This conversation includes one or more image attachments. When the user uploads 
               messageOverride: isSummarizeIntent ? chatMessages : undefined,
               settingsOverride: settings,
               modelSelectionOverride: selectedModel,
-              autoModelCandidates,
-              externalModelAdmission,
+              modelBinding: delivery.binding,
               freeModelMode,
               referencedApps: referencedAppsForAgent,
               currentTurnHasOnDiskAttachment:
@@ -3067,8 +3024,7 @@ This conversation includes one or more image attachments. When the user uploads 
               messageOverride: isSummarizeIntent ? chatMessages : undefined,
               settingsOverride: settings,
               modelSelectionOverride: selectedModel,
-              autoModelCandidates,
-              externalModelAdmission,
+              modelBinding: delivery.binding,
               freeModelMode,
               referencedApps: referencedAppsForAgent,
               currentTurnHasOnDiskAttachment:
@@ -3099,8 +3055,7 @@ This conversation includes one or more image attachments. When the user uploads 
               messageOverride: isSummarizeIntent ? chatMessages : undefined,
               settingsOverride: settings,
               modelSelectionOverride: selectedModel,
-              autoModelCandidates,
-              externalModelAdmission,
+              modelBinding: delivery.binding,
               freeModelMode,
               preCommitHookAvailable,
               refreshImplementerContext,
@@ -3130,7 +3085,6 @@ This conversation includes one or more image attachments. When the user uploads 
               await simpleStreamText({
                 chatMessages,
                 modelClient,
-                files: files,
               })
             ).fullStream;
 
@@ -3209,7 +3163,6 @@ This conversation includes one or more image attachments. When the user uploads 
                     userPrompt,
                   ],
                   modelClient,
-                  files: files,
                 });
               previousAttempts.push(userPrompt);
               const result = await processStreamChunks({
@@ -3278,7 +3231,6 @@ This conversation includes one or more image attachments. When the user uploads 
                   },
                 ],
                 modelClient,
-                files: files,
               });
               const result = await processStreamChunks({
                 fullStream: contStream,

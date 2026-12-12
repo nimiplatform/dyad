@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 
 import { setDatabaseForTesting } from "@/db";
 import { apps, chats, messages } from "@/db/schema";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
 import { createInMemoryTestDb, type TestDb } from "@/testing/test_db";
 
 const {
@@ -20,8 +19,7 @@ const {
   mockStreamText: vi.fn(),
   mockGetModelClient: vi.fn(async () => ({
     modelClient: {
-      model: {},
-      builtinProviderId: "test-provider",
+      model: { id: "selected-by-app-shell" },
     },
   })),
   settingsState: {
@@ -42,25 +40,6 @@ vi.mock("@/main/settings", () => ({
 
 vi.mock("@/ipc/utils/get_model_client", () => ({
   getModelClient: mockGetModelClient,
-}));
-
-// Keep the pinned model's metadata deterministic without a remote catalog.
-vi.mock("@/ipc/utils/findLanguageModel", () => ({
-  findLanguageModel: async (model: { name: string }) =>
-    model.name === SMALL_MODEL_NAME
-      ? {
-          effortSettings: {
-            defaultEffortLevel: "high",
-            possibleEffortLevels: ["medium", "high"],
-          },
-        }
-      : undefined,
-}));
-
-vi.mock("@/ipc/utils/provider_options", () => ({
-  DYAD_INTERNAL_REQUEST_ID_HEADER: "x-dyad-request-id",
-  getAiHeaders: () => ({}),
-  getProviderOptions: () => ({}),
 }));
 
 vi.mock("@/ipc/utils/safe_sender", () => ({
@@ -262,170 +241,50 @@ describe("performCompaction", () => {
     );
   });
 
-  it("summarizes with the user's selected model for non-Pro users", async () => {
-    mockStreamText.mockReturnValue({
-      textStream: textStream(["Complete summary"]),
-    });
+  it.each([
+    { enableDyadPro: false, proModelUsage: "api-key" },
+    { enableDyadPro: true, proModelUsage: "api-key" },
+    { enableDyadPro: true, proModelUsage: "pro" },
+    { enableDyadPro: true, proModelUsage: "subscription" },
+  ])(
+    "summarizes with the App Shell selection for $proModelUsage (Pro $enableDyadPro)",
+    async (settings) => {
+      settingsState.current = { ...settingsState.current, ...settings };
+      mockStreamText.mockReturnValue({
+        textStream: textStream(["Complete summary"]),
+      });
 
-    const result = await performCompaction(
-      { sender: {} } as never,
-      chatId,
-      "/tmp/test-app",
-      "request-id",
-    );
-
-    expect(result).toMatchObject({ success: true });
-    expect(mockGetModelClient).toHaveBeenCalledWith(
-      {
-        provider: "anthropic",
-        name: "test-model",
-        effortLevel: "medium",
-      },
-      {
-        selectedChatMode: "local-agent",
-        providerSettings: {},
-        selectedModel: {
-          provider: "anthropic",
-          name: "test-model",
-          effortLevel: "medium",
-        },
-      },
-      {
-        provider: "anthropic",
-        name: "test-model",
-        effortLevel: "medium",
-      },
-    );
-  });
-
-  it("uses engine-backed Luna for Pro BYO compaction without an OpenAI key", async () => {
-    const accepted = {
-      selectedModel: { provider: "anthropic", name: "test-model" },
-      enableDyadPro: true,
-      proModelUsage: "api-key",
-      selectedChatMode: "local-agent",
-      providerSettings: {
-        auto: { apiKey: { value: "dyad-key" } },
-        anthropic: { apiKey: { value: "anthropic-key" } },
-      },
-    } as unknown as import("@/lib/schemas").UserSettings;
-    mockStreamText.mockReturnValue({ textStream: textStream(["Summary"]) });
-    const result = await performCompaction(
-      { sender: {} } as never,
-      chatId,
-      "/tmp/test-app",
-      "request-id",
-      undefined,
-      { settingsOverride: accepted },
-    );
-    expect(result.success).toBe(true);
-    expect(mockGetModelClient).toHaveBeenCalledWith(
-      expect.objectContaining({ provider: "openai", name: SMALL_MODEL_NAME }),
-      expect.objectContaining({
-        providerSettings: accepted.providerSettings,
-        proModelUsage: "pro",
-      }),
-      expect.objectContaining({ provider: "openai", name: SMALL_MODEL_NAME }),
-    );
-  });
-
-  it("pins the benchmarked compaction model for Dyad Pro users", async () => {
-    settingsState.current = {
-      selectedModel: { provider: "anthropic", name: "test-model" },
-      enableDyadPro: true,
-      providerSettings: { auto: { apiKey: { value: "dyad-pro-key" } } },
-    };
-    mockStreamText.mockReturnValue({
-      textStream: textStream(["Complete summary"]),
-    });
-
-    const result = await performCompaction(
-      { sender: {} } as never,
-      chatId,
-      "/tmp/test-app",
-      "request-id",
-    );
-
-    expect(result).toMatchObject({ success: true });
-    expect(mockGetModelClient).toHaveBeenCalledWith(
-      {
-        provider: "openai",
-        name: SMALL_MODEL_NAME,
-        effortLevel: "high",
-      },
-      {
-        enableDyadPro: true,
-        selectedChatMode: "local-agent",
-        providerSettings: { auto: { apiKey: { value: "dyad-pro-key" } } },
-        selectedModel: {
-          provider: "openai",
-          name: SMALL_MODEL_NAME,
-          effortLevel: "high",
-        },
-      },
-      {
-        provider: "openai",
-        name: SMALL_MODEL_NAME,
-        effortLevel: "high",
-      },
-    );
-  });
-
-  it.each(["build", "ask", "plan", "local-agent"] as const)(
-    "uses the accepted %s mode and account during compaction",
-    async (selectedChatMode) => {
-      const accepted = {
-        selectedModel: { provider: "openai", name: "gpt-5" },
-        enableDyadPro: true,
-        selectedChatMode,
-        providerSettings: { auto: { apiKey: { value: "accepted-key" } } },
-      } as unknown as import("@/lib/schemas").UserSettings;
-      settingsState.current = {
-        ...accepted,
-        selectedChatMode:
-          selectedChatMode === "local-agent" ? "build" : "local-agent",
-        providerSettings: { auto: { apiKey: { value: "changed-key" } } },
-      };
-      mockStreamText.mockReturnValue({ textStream: textStream(["Summary"]) });
       const result = await performCompaction(
         { sender: {} } as never,
         chatId,
         "/tmp/test-app",
         "request-id",
-        undefined,
-        { settingsOverride: accepted },
       );
+
       expect(result.success).toBe(true);
-      expect(mockGetModelClient).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          selectedChatMode,
-          providerSettings: accepted.providerSettings,
-        }),
-        expect.any(Object),
-      );
+      expect(mockGetModelClient).toHaveBeenCalledExactlyOnceWith();
+      const request = mockStreamText.mock.calls[0][0];
+      expect(request.model).toEqual({ id: "selected-by-app-shell" });
+      expect(request.providerOptions).toBeUndefined();
+      expect(request.headers).toBeUndefined();
     },
   );
 
   it.each(["pro", "subscription"] as const)(
-    "discards a saved %s connection after Pro is disabled",
+    "retains a saved %s attribution without using it for new requests",
     async (connection) => {
       testDb
         .update(chats)
         .set({
           modelSelection: {
             provider: "openai",
-            name: "gpt-4o",
+            name: "historical-model",
             effortLevel: "medium",
             connection,
           },
         })
         .where(eq(chats.id, chatId))
         .run();
-      settingsState.current = {
-        enableDyadPro: false,
-        providerSettings: { openai: { apiKey: { value: "configured-key" } } },
-      };
       mockStreamText.mockReturnValue({ textStream: textStream(["Summary"]) });
 
       const result = await performCompaction(
@@ -436,11 +295,7 @@ describe("performCompaction", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(mockGetModelClient).toHaveBeenCalledWith(
-        expect.objectContaining({ provider: "openai", name: "gpt-4o" }),
-        expect.objectContaining({ enableDyadPro: false }),
-        expect.not.objectContaining({ connection: expect.anything() }),
-      );
+      expect(mockGetModelClient).toHaveBeenCalledExactlyOnceWith();
       expect((await loadChat())?.modelSelection?.connection).toBe(connection);
     },
   );

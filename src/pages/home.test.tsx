@@ -8,9 +8,6 @@ const mocks = vi.hoisted(() => ({
   hasManuallySelectedChatMode: false,
   hasDyadProApiKey: false,
   inputValue: "Build a notes app",
-  isAnyProviderSetup: false,
-  isLoadingLanguageModelProviders: false,
-  isSettingsLoading: false,
   isExistingAppSubmission: false,
   navigate: vi.fn(),
   openExternalUrl: vi.fn(),
@@ -27,8 +24,6 @@ vi.mock("jotai", async (importOriginal) => ({
   ...(await importOriginal<typeof import("jotai")>()),
   useAtom: () => [mocks.inputValue, mocks.setInputValue],
   useAtomValue: (atom: { debugLabel?: string }) => {
-    if (atom.debugLabel === "homeSelectedAppAtom") return mocks.selectedApp;
-    if (atom.debugLabel === "attachmentsAtom") return mocks.attachments;
     if (atom.debugLabel === "hasManuallySelectedChatModeAtom") {
       return mocks.hasManuallySelectedChatMode;
     }
@@ -59,16 +54,9 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => mocks.navigate,
   useSearch: () => ({}),
 }));
-vi.mock("@/hooks/useLanguageModelProviders", () => ({
-  useLanguageModelProviders: () => ({
-    isLoading: mocks.isLoadingLanguageModelProviders,
-    isAnyProviderSetup: () => mocks.isAnyProviderSetup,
-  }),
-}));
 vi.mock("@/hooks/useSettings", () => ({
   useSettings: () => ({
     envVars: {},
-    loading: mocks.isSettingsLoading,
     settings: mocks.settings,
     updateSettings: mocks.updateSettings,
   }),
@@ -121,9 +109,6 @@ describe("HomePage first-prompt projection", () => {
     mocks.hasManuallySelectedChatMode = false;
     mocks.hasDyadProApiKey = false;
     mocks.inputValue = "Build a notes app";
-    mocks.isAnyProviderSetup = false;
-    mocks.isLoadingLanguageModelProviders = false;
-    mocks.isSettingsLoading = false;
     mocks.isExistingAppSubmission = false;
     mocks.phase = "idle";
     mocks.openExternalUrl.mockReset();
@@ -175,14 +160,13 @@ describe("HomePage first-prompt projection", () => {
     });
   });
 
-  it("arms the setup detour with the same captured payload", () => {
+  it("submits the original prompt for a single model check before creation", () => {
     render(<HomePage />);
-    fireEvent.click(
-      screen.getByRole("button", { name: /Connect AI to build/ }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Submit home prompt" }));
 
+    expect(mocks.send).toHaveBeenCalledTimes(1);
     expect(mocks.send).toHaveBeenCalledWith({
-      type: "ARM_FOR_SETUP",
+      type: "SUBMIT",
       payload: {
         prompt: "Build a notes app",
         attachments: [],

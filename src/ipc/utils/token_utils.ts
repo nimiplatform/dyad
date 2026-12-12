@@ -1,5 +1,5 @@
 import { LargeLanguageModel } from "@/lib/schemas";
-import { readSettings } from "../../main/settings";
+import { selectedContextWindow } from "@/main/nimi-session";
 import { Message } from "@/ipc/types";
 import { getErrorMessage } from "@ai-sdk/provider";
 
@@ -69,10 +69,8 @@ export const estimateMessagesTokens = (messages: Message[]): number => {
 
 const DEFAULT_CONTEXT_WINDOW = 128_000;
 
-export async function getContextWindow(model?: LargeLanguageModel) {
-  const selectedModel = model ?? readSettings().selectedModel;
-  const modelOption = await findLanguageModel(selectedModel);
-  return modelOption?.contextWindow || DEFAULT_CONTEXT_WINDOW;
+export async function getContextWindow() {
+  return (await selectedContextWindow()) ?? DEFAULT_CONTEXT_WINDOW;
 }
 
 export async function getMaxTokens(

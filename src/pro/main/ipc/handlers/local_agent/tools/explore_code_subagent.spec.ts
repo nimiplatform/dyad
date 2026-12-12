@@ -4,7 +4,6 @@ import type { ModelMessage } from "ai";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
 
 import { appOperationCoordinator } from "@/ipc/services/app_operation_coordinator";
 import { runExploreCodeSubagent } from "./explore_code_subagent";
@@ -36,10 +35,6 @@ const mocks = vi.hoisted(() => ({
   streamText: vi.fn(),
   readSettings: vi.fn(),
   getModelClient: vi.fn(),
-  getMaxTokens: vi.fn(),
-  getTemperature: vi.fn(),
-  getAiHeaders: vi.fn(),
-  getProviderOptions: vi.fn(),
   cancelOrphanedBaseStream: vi.fn(),
   runRawExploreCode: vi.fn(),
   findApp: vi.fn(),
@@ -64,23 +59,6 @@ vi.mock("@/main/settings", () => ({
 
 vi.mock("@/ipc/utils/get_model_client", () => ({
   getModelClient: mocks.getModelClient,
-}));
-
-vi.mock("@/ipc/utils/model_effort", () => ({
-  resolveModelSelection: vi.fn(async ({ model }) => ({
-    ...model,
-    effortLevel: "medium",
-  })),
-}));
-
-vi.mock("@/ipc/utils/token_utils", () => ({
-  getMaxTokens: mocks.getMaxTokens,
-  getTemperature: mocks.getTemperature,
-}));
-
-vi.mock("@/ipc/utils/provider_options", () => ({
-  getAiHeaders: mocks.getAiHeaders,
-  getProviderOptions: mocks.getProviderOptions,
 }));
 
 vi.mock("@/ipc/utils/stream_text_utils", async () => {
@@ -121,10 +99,6 @@ describe("runExploreCodeSubagent", () => {
         builtinProviderId: "auto",
       },
     });
-    mocks.getMaxTokens.mockResolvedValue(32_000);
-    mocks.getTemperature.mockResolvedValue(0);
-    mocks.getAiHeaders.mockReturnValue({ "x-test": "header" });
-    mocks.getProviderOptions.mockReturnValue({ dyad: "options" });
     mocks.runRawExploreCode.mockResolvedValue(buildRawExploreResult());
     mocks.streamText.mockImplementation(() => ({
       fullStream: createTextStream([]),
@@ -170,7 +144,7 @@ describe("runExploreCodeSubagent", () => {
     expect(appOperationCoordinator.isBusy(987655, ["app-path"])).toBe(false);
   });
 
-  it("uses the engine helper model with BYO for code exploration and its token limits", async () => {
+  it("keeps the code exploration budget without forwarding provider preferences", async () => {
     const ctx = createMockContext();
     ctx.inferenceSettings = {
       ...mocks.readSettings(),
@@ -181,18 +155,16 @@ describe("runExploreCodeSubagent", () => {
       args: { query: "find save", intent: "locate" },
       ctx,
     });
-    expect(mocks.getModelClient).toHaveBeenCalledWith(
-      { provider: "openai", name: SMALL_MODEL_NAME },
-      expect.objectContaining({ proModelUsage: "pro" }),
-      expect.objectContaining({ provider: "openai", name: SMALL_MODEL_NAME }),
+    expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
+    expect(mocks.streamText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "model-client",
+        maxOutputTokens: 16_000,
+      }),
     );
-    expect(mocks.getMaxTokens).toHaveBeenCalledWith({
-      provider: "openai",
-      name: SMALL_MODEL_NAME,
-    });
   });
   it.each(["build", "ask", "plan", "local-agent"] as const)(
-    "inherits accepted %s billing settings instead of the live default",
+    "checks access for the accepted %s turn without selecting a provider",
     async (selectedChatMode) => {
       const ctx = createMockContext();
       ctx.inferenceSettings = { ...mocks.readSettings(), selectedChatMode };
@@ -205,14 +177,7 @@ describe("runExploreCodeSubagent", () => {
         args: { query: "find the save handler", intent: "locate" },
         ctx,
       });
-      expect(mocks.getModelClient).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          selectedChatMode,
-          providerSettings: ctx.inferenceSettings?.providerSettings,
-        }),
-        expect.any(Object),
-      );
+      expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
     },
   );
 
@@ -255,21 +220,7 @@ describe("runExploreCodeSubagent", () => {
       ctx: createMockContext(),
     });
 
-    expect(mocks.getModelClient).toHaveBeenCalledWith(
-      { provider: "openai", name: SMALL_MODEL_NAME },
-      expect.objectContaining({
-        selectedModel: {
-          provider: "openai",
-          name: SMALL_MODEL_NAME,
-          effortLevel: "medium",
-        },
-      }),
-      {
-        provider: "openai",
-        name: SMALL_MODEL_NAME,
-        effortLevel: "medium",
-      },
-    );
+    expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
     const options = vi.mocked(streamText).mock.calls[0][0] as any;
     expect(Object.keys(options.tools).sort()).toEqual([
       "explore_code",
@@ -542,6 +493,7 @@ describe("runExploreCodeSubagent", () => {
   it("keeps the last accepted report when the stream fails after submit_report", async () => {
     mocks.streamText.mockImplementationOnce((options: any) => ({
       fullStream: (async function* () {
+        yield { type: "start" };
         await options.tools.explore_code.execute({ query: "widget save flow" });
         await options.tools.submit_report.execute({
           primaryCandidateIds: ["c1"],
@@ -554,7 +506,6 @@ describe("runExploreCodeSubagent", () => {
           ],
         });
         throw new Error("provider tool-call protocol error");
-        yield { type: "text-delta", text: "unreachable" };
       })(),
       textStream: createTextStream([]),
     }));

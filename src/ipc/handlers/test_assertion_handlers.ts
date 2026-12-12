@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import log from "electron-log";
@@ -24,9 +23,7 @@ import {
 } from "../utils/git_utils";
 import { extractJson } from "../utils/extract_json";
 import { getModelClient } from "../utils/get_model_client";
-import { resolveDefaultModelSelection } from "../utils/model_effort";
 import { fastTextOutput } from "../utils/stream_text_utils";
-import { getAiHeaders, getProviderOptions } from "../utils/provider_options";
 import {
   clearRecordedTestDraft,
   forgetRecordedDraftWrite,
@@ -34,7 +31,6 @@ import {
   markRecordedDraftWritten,
   restoreRecordedTestDraft,
 } from "../services/recorded_test_drafts";
-import { readSettings } from "@/main/settings";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import {
   countAssertions,
@@ -643,23 +639,16 @@ async function discardGeneratedSpec(
   }
 }
 
-/**
- * One-off structured model call. Mirrors the MCP consent classifier's mechanics
- * with the compaction handler's routing, so the user's selected model is used —
- * which is also what makes E2E hit the fake LLM server.
- */
+/** Generate an assertion with the model selected in the current app session. */
 async function callStructuredModel<T>({
-  appId,
   system,
   payload,
   schema,
 }: {
-  appId: number;
   system: string;
   payload: string;
   schema: z.ZodType<T>;
 }): Promise<T> {
-  const settings = readSettings();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -675,23 +664,8 @@ async function callStructuredModel<T>({
   timeout.catch(() => {});
 
   try {
-    // Raced too, not just awaited: the timer is meant to bound the whole
-    // operation, and `getModelClient` can reach the provider registry. Without
-    // this the budget only ever covered the streaming half, and a slow client
-    // resolution aborted a stream that did not exist yet.
-    const { modelClient, modelSelection } = await Promise.race([
-      (async () => {
-        const modelSelection = await resolveDefaultModelSelection(settings);
-        const { modelClient } = await getModelClient(
-          modelSelection,
-          settings,
-          modelSelection,
-        );
-        return { modelClient, modelSelection };
-      })(),
-      timeout,
-    ]);
-    const dyadRequestId = crypto.randomUUID();
+    // Model selection and generation share the assertion deadline.
+    const { modelClient } = await Promise.race([getModelClient(), timeout]);
 
     const stream = streamText({
       output: fastTextOutput(),
@@ -724,13 +698,11 @@ async function callStructuredModel<T>({
  * rather than failing the whole approval.
  */
 async function synthesizeAssertionCode({
-  appId,
   testTitle,
   bodyStatements,
   items,
   pending,
 }: {
-  appId: number;
   testTitle: string;
   bodyStatements: string[];
   items: AssertionPlanItem[];
@@ -750,7 +722,6 @@ async function synthesizeAssertionCode({
   let raw: z.infer<typeof rawCodeSchema>;
   try {
     raw = await callStructuredModel({
-      appId,
       system: TEST_ASSERTION_CODE_SYSTEM_PROMPT,
       payload: buildAssertionCodePayload({
         testTitle,
@@ -1226,7 +1197,6 @@ export function registerTestAssertionHandlers() {
           .filter((item) => needsSynthesis(item, storedAssertions));
         const { codeById, warning: synthesisWarning } =
           await synthesizeAssertionCode({
-            appId,
             testTitle: stored.testTitle,
             bodyStatements,
             items: withText,

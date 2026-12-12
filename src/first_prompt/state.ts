@@ -41,7 +41,7 @@ export type FirstPromptState =
   | {
       readonly type: "awaitingProviderSetup";
       readonly payload: FirstPromptPayload;
-      readonly reason: "manual" | "missing-provider" | "provider-check-timeout";
+      readonly reason: "missing-provider" | "provider-check-timeout";
     }
   | { readonly type: "creating"; readonly payload: FirstPromptPayload }
   | {
@@ -83,7 +83,6 @@ export type FirstPromptState =
 
 export type FirstPromptEvent =
   | { readonly type: "SUBMIT"; readonly payload: FirstPromptPayload }
-  | { readonly type: "ARM_FOR_SETUP"; readonly payload: FirstPromptPayload }
   | { readonly type: "DISARM" }
   | { readonly type: "PROVIDERS_LOADED"; readonly anySetup: boolean }
   | { readonly type: "PROVIDER_CHECK_TIMED_OUT" }

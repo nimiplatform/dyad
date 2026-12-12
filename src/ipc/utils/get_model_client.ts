@@ -1,13 +1,8 @@
 import type { LanguageModel } from "ai";
-import type {
-  LargeLanguageModel,
-  ModelSelection,
-  UserSettings,
-} from "@/lib/schemas";
+import type { LargeLanguageModel, ModelSelection } from "@/lib/schemas";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { createDyadTextModel } from "@/main/nimi-model";
-import type { AutoModelCandidates } from "../services/auto_model_candidates";
-import type { ExternalModelAdmission } from "../services/external_model_admission";
+import { nimiTextSelection } from "@/shared/execution_backend";
 import {
   findInvalidProviderApiKeyCharacter,
   formatInvalidProviderApiKeyMessage,
@@ -32,20 +27,11 @@ export interface ModelClientResult {
 export function modelClientSupportsPdfInput(client: ModelClient) {
   return client.supportsPdf === true;
 }
-export async function getModelClient(
-  _model: LargeLanguageModel,
-  _settings: UserSettings,
-  _selection?: ModelSelection,
-  _context?: {
-    chatId: number;
-    autoModelCandidates?: AutoModelCandidates;
-    externalModelAdmission?: ExternalModelAdmission;
-  },
-): Promise<ModelClientResult> {
+export async function getModelClient(): Promise<ModelClientResult> {
   const model = await createDyadTextModel();
   return {
     modelClient: { model, supportsPdf: model.supportsPdf },
-    runtimeModel: { name: "text.generate", provider: "nimi" },
+    runtimeModel: nimiTextSelection,
   };
 }
 

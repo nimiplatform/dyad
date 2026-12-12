@@ -33,7 +33,7 @@ describe("Dyad subscription validation", () => {
     expect(init.body).toBeUndefined();
     expect(init.redirect).toBe("error");
   });
-  it.each([401, 403, 503])(
+  it.each([401, 403])(
     "rejects an unsuccessful membership check (%i)",
     async (status) => {
       vi.stubGlobal(
@@ -45,6 +45,15 @@ describe("Dyad subscription validation", () => {
       ).rejects.toMatchObject({ kind: DyadErrorKind.Auth });
     },
   );
+  it("keeps a temporary outage distinct from a rejected key", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 503 })),
+    );
+    await expect(
+      validateProviderApiKey({ provider: "auto", apiKey: "fixture" }),
+    ).rejects.toMatchObject({ kind: DyadErrorKind.External });
+  });
   it("rejects an unrelated successful JSON response", async () => {
     vi.stubGlobal(
       "fetch",

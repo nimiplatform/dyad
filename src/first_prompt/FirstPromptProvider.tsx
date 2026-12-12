@@ -1,5 +1,4 @@
 import {
-  useCallback,
   createContext,
   useContext,
   useEffect,
@@ -47,10 +46,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  openDyadModelDrawer,
-  useNimiDesktopSnapshot,
-} from "@/nimi/runtime";
+import { openDyadModelDrawer, useNimiDesktopSnapshot } from "@/nimi/runtime";
 import {
   createFirstPromptCommandRunner,
   getRequestedChatModeForFirstPrompt,
@@ -63,7 +59,6 @@ import {
 } from "./projection";
 import type { FirstPromptEvent, FirstPromptPayload } from "./state";
 import { resolveFirstPromptDefaultChatMode } from "./provider_resume";
-import type { UserSettings } from "@/lib/schemas";
 import {
   mergeRejectedPromptIntoChatDraft,
   mergeRejectedAttachmentsIntoChatDraft,
@@ -82,12 +77,7 @@ export interface FirstPromptChatStream {
   }): void;
 }
 
-interface FirstPromptContextValue {
-  controller: FirstPromptController;
-  resumeAfterProviderConfigured(settings?: UserSettings): void;
-}
-
-const FirstPromptContext = createContext<FirstPromptContextValue | null>(null);
+const FirstPromptContext = createContext<FirstPromptController | null>(null);
 
 export function FirstPromptProvider({
   children,
@@ -119,7 +109,6 @@ export function FirstPromptProvider({
     useLanguageModelProviders();
   const [isSetupDialogOpen, setIsSetupDialogOpen] = useState(false);
   const previousPathnameRef = useRef(pathname);
-  const awaitingStartedWithProviderRef = useRef<boolean | null>(null);
   const settleDelayMsRef = useRef(settleDelayMs);
   settleDelayMsRef.current = settleDelayMs;
 
@@ -276,94 +265,18 @@ export function FirstPromptProvider({
   useManagerLifecycle(controller);
   useManagerPagehideDisposal(controller);
   const snapshot = useControllerSnapshot(controller);
-  const providerResumeInputsRef = useRef({ settings, envVars });
-  providerResumeInputsRef.current = { settings, envVars };
-  const providerResumeAttemptRef = useRef<object | null>(null);
-  const resumeAfterProviderConfigured = useCallback(
-    (settingsOverride?: UserSettings) => {
-      if (
-        controller.getSnapshot().type !== "awaitingProviderSetup" ||
-        providerResumeAttemptRef.current
-      ) {
-        return;
-      }
-      const attempt = {};
-      providerResumeAttemptRef.current = attempt;
-      const inputs = providerResumeInputsRef.current;
-      void (async () => {
-        try {
-          const resolvedSettings = settingsOverride ?? inputs.settings;
-          const defaultChatMode = resolvedSettings
-            ? resolveFirstPromptDefaultChatMode({
-                settings: resolvedSettings,
-                envVars: inputs.envVars,
-              })
-            : undefined;
-          if (
-            providerResumeAttemptRef.current === attempt &&
-            controller.getSnapshot().type === "awaitingProviderSetup"
-          ) {
-            controller.send({
-              type: "PROVIDER_CONFIGURED",
-              defaultChatMode,
-            });
-          }
-        } finally {
-          if (providerResumeAttemptRef.current === attempt) {
-            providerResumeAttemptRef.current = null;
-          }
-        }
-      })();
-    },
-    [controller, queryClient],
-  );
-
-  useEffect(() => {
-    const anySetup = isAnyProviderSetup();
-    if (snapshot.type === "checkingProviders") {
-      if (providersLoading && !anySetup) return;
-      controller.send({ type: "PROVIDERS_LOADED", anySetup });
-      return;
-    }
-    if (
-      snapshot.type === "awaitingProviderSetup" &&
-      snapshot.reason === "provider-check-timeout" &&
-      !providersLoading &&
-      anySetup
-    ) {
-      resumeAfterProviderConfigured();
-    }
-  }, [
-    controller,
-    isAnyProviderSetup,
-    providersLoading,
-    resumeAfterProviderConfigured,
-    snapshot,
-  ]);
-
   const hasConfiguredProvider = isAnyProviderSetup();
   useEffect(() => {
-    if (snapshot.type !== "awaitingProviderSetup") {
-      awaitingStartedWithProviderRef.current = null;
-      return;
-    }
-    if (awaitingStartedWithProviderRef.current === null) {
-      awaitingStartedWithProviderRef.current = hasConfiguredProvider;
-      return;
-    }
     if (
-      pathname !== "/" &&
-      !awaitingStartedWithProviderRef.current &&
-      hasConfiguredProvider
-    ) {
-      resumeAfterProviderConfigured();
-    }
-  }, [
-    hasConfiguredProvider,
-    pathname,
-    resumeAfterProviderConfigured,
-    snapshot.type,
-  ]);
+      snapshot.type !== "checkingProviders" ||
+      (providersLoading && !hasConfiguredProvider)
+    )
+      return;
+    controller.send({
+      type: "PROVIDERS_LOADED",
+      anySetup: hasConfiguredProvider,
+    });
+  }, [controller, hasConfiguredProvider, providersLoading, snapshot.type]);
 
   useEffect(() => {
     const previousPathname = previousPathnameRef.current;
@@ -379,12 +292,11 @@ export function FirstPromptProvider({
   }, [controller, pathname]);
 
   return (
-    <FirstPromptContext.Provider
-      value={{ controller, resumeAfterProviderConfigured }}
-    >
+    <FirstPromptContext.Provider value={controller}>
       {children}
       <Dialog
         modal={false}
+        disablePointerDismissal
         open={isSetupDialogOpen}
         onOpenChange={(open) => {
           setIsSetupDialogOpen(open);
@@ -413,7 +325,12 @@ export function FirstPromptProvider({
                     return;
                   }
                   setIsSetupDialogOpen(false);
-                  resumeAfterProviderConfigured();
+                  controller.send({
+                    type: "PROVIDER_CONFIGURED",
+                    defaultChatMode: settings
+                      ? resolveFirstPromptDefaultChatMode({ settings, envVars })
+                      : undefined,
+                  });
                 }}
               >
                 {hasConfiguredProvider ? "Continue" : "Choose model"}
@@ -431,7 +348,7 @@ export function useFirstPromptController(): FirstPromptController {
   if (!context) {
     throw new Error("useFirstPromptController requires FirstPromptProvider");
   }
-  return context.controller;
+  return context;
 }
 
 export function useFirstPromptSaga(): FirstPromptSagaProjection {
@@ -441,16 +358,4 @@ export function useFirstPromptSaga(): FirstPromptSagaProjection {
 
 export function useFirstPromptSend(): (event: FirstPromptEvent) => boolean {
   return useFirstPromptController().send;
-}
-
-export function useFirstPromptProviderResume(): (
-  settings?: UserSettings,
-) => void {
-  const context = useContext(FirstPromptContext);
-  if (!context) {
-    throw new Error(
-      "useFirstPromptProviderResume requires FirstPromptProvider",
-    );
-  }
-  return context.resumeAfterProviderConfigured;
 }

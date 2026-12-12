@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -18,6 +19,7 @@ vi.hoisted(() => {
 });
 
 import { messages } from "@/db/schema";
+import { invalidateNimiSession, onNimiSessionReady } from "@/main/nimi-session";
 import type { UserSettings } from "@/lib/schemas";
 import {
   setupHybridChatHarness,
@@ -51,6 +53,7 @@ describe("chat image generation (integration)", () => {
   }, 60_000);
 
   afterEach(() => {
+    invalidateNimiSession();
     cleanup();
   });
 
@@ -59,6 +62,45 @@ describe("chat image generation (integration)", () => {
   });
 
   it("generates an image from the chat menu and auto-adds it when sending", async () => {
+    const bytes = fs.readFileSync(
+      path.join(process.cwd(), "e2e-tests/fixtures/images/logo.png"),
+    );
+    const artifact = {
+      artifactId: "theme-image",
+      mimeType: "image/png",
+      bytes,
+      sizeBytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      width: bytes.readUInt32BE(16),
+      height: bytes.readUInt32BE(20),
+      durationMs: 0,
+      sampleRateHz: 0,
+      channels: 0,
+    };
+    const job = {
+      jobId: "image-job",
+      scenarioType: "image-generate",
+      status: "completed",
+      progressPercent: 100,
+      progressCurrentStep: 1,
+      progressTotalSteps: 1,
+      artifacts: [artifact],
+      createdAt: null,
+      updatedAt: null,
+      traceId: "image-test",
+      reasonCode: "ACTION_EXECUTED",
+      reasonDetail: "",
+    };
+    const submit = vi.fn().mockResolvedValue({ job });
+    const get = vi
+      .fn()
+      .mockResolvedValue({ job, asset: null, voiceReference: null });
+    const read = vi.fn().mockResolvedValue(artifact);
+    onNimiSessionReady({
+      aiConfig: { get: async () => ({ effectiveSelections: [] }) },
+      ai: { scenarioJobs: { submit, get }, artifacts: { read } },
+    } as unknown as Parameters<typeof onNimiSessionReady>[0]);
+
     const chatId = await harness.createChat();
     harness.mount({ chatId });
 
@@ -99,7 +141,16 @@ describe("chat image generation (integration)", () => {
     expect(fileName.endsWith(".png")).toBe(true);
 
     const mediaPath = path.join(harness.appDir, ".dyad", "media", fileName);
-    expect(fs.existsSync(mediaPath)).toBe(true);
+    expect(submit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        type: "image-generate",
+        prompt: expect.stringContaining(prompt),
+      }),
+      { selection: { slotId: "image" } },
+    );
+    expect(get).toHaveBeenCalledWith(job.jobId);
+    expect(read).toHaveBeenCalledWith(artifact.artifactId);
+    expect(fs.readFileSync(mediaPath)).toEqual(bytes);
 
     const sendButton = await screen.findByRole("button", {
       name: /^(sendMessage|Send message)$/,

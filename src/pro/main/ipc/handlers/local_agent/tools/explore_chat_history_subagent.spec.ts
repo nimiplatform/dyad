@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { streamText } from "ai";
-import { SMALL_MODEL_NAME } from "@/ipc/shared/language_model_constants";
 
 import { DyadErrorKind } from "@/errors/dyad_error";
 import {
@@ -31,10 +30,6 @@ const mocks = vi.hoisted(() => ({
   streamText: vi.fn(),
   readSettings: vi.fn(),
   getModelClient: vi.fn(),
-  getMaxTokens: vi.fn(),
-  getTemperature: vi.fn(),
-  getAiHeaders: vi.fn(),
-  getProviderOptions: vi.fn(),
   cancelOrphanedBaseStream: vi.fn(),
 }));
 
@@ -52,23 +47,6 @@ vi.mock("@/main/settings", () => ({
 
 vi.mock("@/ipc/utils/get_model_client", () => ({
   getModelClient: mocks.getModelClient,
-}));
-
-vi.mock("@/ipc/utils/model_effort", () => ({
-  resolveModelSelection: vi.fn(async ({ model }) => ({
-    ...model,
-    effortLevel: "medium",
-  })),
-}));
-
-vi.mock("@/ipc/utils/token_utils", () => ({
-  getMaxTokens: mocks.getMaxTokens,
-  getTemperature: mocks.getTemperature,
-}));
-
-vi.mock("@/ipc/utils/provider_options", () => ({
-  getAiHeaders: mocks.getAiHeaders,
-  getProviderOptions: mocks.getProviderOptions,
 }));
 
 vi.mock("@/ipc/utils/stream_text_utils", async () => {
@@ -101,10 +79,6 @@ describe("runExploreChatHistorySubagent", () => {
         builtinProviderId: "auto",
       },
     });
-    mocks.getMaxTokens.mockResolvedValue(32_000);
-    mocks.getTemperature.mockResolvedValue(0);
-    mocks.getAiHeaders.mockReturnValue({ "x-test": "header" });
-    mocks.getProviderOptions.mockReturnValue({ dyad: "options" });
     mocks.streamText.mockImplementation(() => ({
       fullStream: createTextStream([]),
       textStream: createTextStream([]),
@@ -117,7 +91,7 @@ describe("runExploreChatHistorySubagent", () => {
     harness.dispose();
   });
 
-  it("uses the engine helper model with BYO for history exploration", async () => {
+  it("keeps the history budget without forwarding provider preferences", async () => {
     const ctx = makeAgentContext({ isDyadPro: true });
     ctx.inferenceSettings = {
       ...mocks.readSettings(),
@@ -125,14 +99,16 @@ describe("runExploreChatHistorySubagent", () => {
       selectedModel: { provider: "google", name: "chosen-model" },
     };
     await runExploreChatHistorySubagent({ query: "find save discussion", ctx });
-    expect(mocks.getModelClient).toHaveBeenCalledWith(
-      { provider: "openai", name: SMALL_MODEL_NAME },
-      expect.objectContaining({ proModelUsage: "pro" }),
-      expect.objectContaining({ provider: "openai", name: SMALL_MODEL_NAME }),
+    expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
+    expect(mocks.streamText).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: "model-client",
+        maxOutputTokens: 8_000,
+      }),
     );
   });
   it.each(["build", "ask", "plan", "local-agent"] as const)(
-    "inherits accepted %s billing settings instead of the live default",
+    "checks access for the accepted %s turn without selecting a provider",
     async (selectedChatMode) => {
       const ctx = makeAgentContext({ isDyadPro: true });
       ctx.inferenceSettings = { ...mocks.readSettings(), selectedChatMode };
@@ -145,14 +121,7 @@ describe("runExploreChatHistorySubagent", () => {
         query: "find the save discussion",
         ctx,
       });
-      expect(mocks.getModelClient).toHaveBeenCalledWith(
-        expect.any(Object),
-        expect.objectContaining({
-          selectedChatMode,
-          providerSettings: ctx.inferenceSettings?.providerSettings,
-        }),
-        expect.any(Object),
-      );
+      expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
     },
   );
 
@@ -210,21 +179,7 @@ describe("runExploreChatHistorySubagent", () => {
       "search_chats",
       "submit_report",
     ]);
-    expect(mocks.getModelClient).toHaveBeenCalledWith(
-      { provider: "openai", name: SMALL_MODEL_NAME },
-      expect.objectContaining({
-        selectedModel: {
-          provider: "openai",
-          name: SMALL_MODEL_NAME,
-          effortLevel: "medium",
-        },
-      }),
-      {
-        provider: "openai",
-        name: SMALL_MODEL_NAME,
-        effortLevel: "medium",
-      },
-    );
+    expect(mocks.getModelClient).toHaveBeenCalledExactlyOnceWith();
   });
 
   it("never invokes parent consent or renderer callbacks for child tool executions", async () => {
@@ -550,9 +505,9 @@ describe("runExploreChatHistorySubagent", () => {
     );
     mocks.streamText.mockImplementationOnce((options: any) => ({
       fullStream: (async function* () {
+        yield { type: "start" };
         await options.tools.search_chats.execute({ query: "auth" });
         throw new Error("provider exploded");
-        yield { type: "text-delta", text: "unreachable" };
       })(),
       textStream: createTextStream([]),
     }));
@@ -571,8 +526,8 @@ describe("runExploreChatHistorySubagent", () => {
   it("rethrows a stream failure when no observations were registered", async () => {
     mocks.streamText.mockImplementationOnce(() => ({
       fullStream: (async function* () {
+        yield { type: "start" };
         throw new Error("provider exploded");
-        yield { type: "text-delta", text: "unreachable" };
       })(),
       textStream: createTextStream([]),
     }));
@@ -596,12 +551,12 @@ describe("runExploreChatHistorySubagent", () => {
     });
     mocks.streamText.mockImplementationOnce((options: any) => ({
       fullStream: (async function* () {
+        yield { type: "start" };
         // Register an observation first: even with evidence available, an
         // aborted run must rethrow instead of returning the fallback.
         await options.tools.search_chats.execute({ query: "auth" });
         controller.abort();
         throw new Error("stream aborted");
-        yield { type: "text-delta", text: "unreachable" };
       })(),
       textStream: createTextStream([]),
     }));

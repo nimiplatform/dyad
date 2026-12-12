@@ -1,20 +1,14 @@
 import { useState, useEffect } from "react";
-import { AlertTriangle, CheckCircle2 } from "lucide-react";
-import { useNavigate } from "@tanstack/react-router";
+import { AlertTriangle } from "lucide-react";
 import { BackButton } from "@/components/ui/back-button";
 import { useSettings } from "@/hooks/useSettings";
 import { useLanguageModelProviders } from "@/hooks/useLanguageModelProviders";
 import { useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/queryKeys";
-import {
-  useFirstPromptProviderResume,
-  useFirstPromptSaga,
-} from "@/first_prompt/FirstPromptProvider";
 import { ipc, type ProviderApiKeyValidationProvider } from "@/ipc/types";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import {} from "@/components/ui/accordion";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -82,7 +76,6 @@ function getApiKeyValidationDialogTitle(
 }
 
 export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
-  const navigate = useNavigate();
   const {
     settings,
     envVars,
@@ -96,7 +89,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
     data: allProviders,
     isLoading: providersLoading,
     error: providersError,
-    isAnyProviderSetup,
   } = useLanguageModelProviders();
 
   // Find the specific provider data from the fetched list
@@ -124,14 +116,11 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   );
   const [apiKeyValidationDialog, setApiKeyValidationDialog] =
     useState<ApiKeyValidationDialogState | null>(null);
-  const [showStartBuildingBanner, setShowStartBuildingBanner] = useState(false);
   // Set when the user opens the provider's website to get a key; on the next
   // window refocus we nudge them toward the paste button.
   const [awaitingKeyFromWebsite, setAwaitingKeyFromWebsite] = useState(false);
   const [highlightPasteButton, setHighlightPasteButton] = useState(false);
   const queryClient = useQueryClient();
-  const { hasArmedPayload } = useFirstPromptSaga();
-  const resumeFirstPrompt = useFirstPromptProviderResume();
 
   // Use fetched data (or defaults for Dyad)
   const providerDisplayName = isDyad
@@ -234,14 +223,13 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
               error?.message ||
               `Dyad could not verify this ${providerDisplayName} API key.`,
             apiKey: normalizedValue,
-            allowKeepInvalidKey: true,
+            allowKeepInvalidKey: !isDyad,
             errorKind: getErrorKind(error),
           });
           return;
         }
       }
 
-      const isFirstProviderSetup = !isAnyProviderSetup();
       // Check if this is the first time user is setting up Dyad Pro
       const isNewDyadProSetup = isDyad && settings && !hasDyadProKey(settings);
 
@@ -265,15 +253,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
       }
       await updateSettings(settingsUpdate);
       setApiKeyInput(""); // Clear input on success
-      if (isFirstProviderSetup && hasArmedPayload) {
-        const nextSettings = settings
-          ? ({ ...settings, ...settingsUpdate } as UserSettings)
-          : undefined;
-        resumeFirstPrompt(nextSettings);
-      } else if (isFirstProviderSetup) {
-        setShowStartBuildingBanner(true);
-      }
-
       // Refetch user budget when Dyad Pro key is saved
       if (isDyad) {
         queryClient.invalidateQueries({ queryKey: queryKeys.userBudget.info });
@@ -384,7 +363,7 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   }, [apiKeyInput]);
 
   // --- Loading State for Providers ---
-  if (providersLoading) {
+  if (!isDyad && providersLoading) {
     return (
       <div className="min-h-screen px-8 py-4">
         <div className="max-w-4xl mx-auto">
@@ -400,7 +379,7 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   }
 
   // --- Error State for Providers ---
-  if (providersError) {
+  if (!isDyad && providersError) {
     return (
       <div className="min-h-screen px-8 py-4">
         <div className="max-w-4xl mx-auto">
@@ -440,8 +419,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
       </div>
     );
   }
-
-  const shouldShowStartBuildingBanner = showStartBuildingBanner && isConfigured;
 
   return (
     <div className="min-h-screen w-full">
@@ -484,33 +461,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {shouldShowStartBuildingBanner && (
-        <button
-          type="button"
-          onClick={() => navigate({ to: "/", search: {} })}
-          className="sticky top-0 z-30 w-full border-b border-green-200 bg-green-50/95 px-8 py-5 text-left shadow-md backdrop-blur-sm transition-colors hover:bg-green-100/95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 dark:border-green-900/70 dark:bg-green-950/70 dark:hover:bg-green-900/60"
-        >
-          <div className="mx-auto flex max-w-4xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-green-100 text-green-700 dark:bg-green-900/70 dark:text-green-300">
-                <CheckCircle2 className="size-5" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-green-950 dark:text-green-100">
-                  AI access is ready
-                </h2>
-                <p className="mt-1 text-sm text-green-800/80 dark:text-green-200/80">
-                  You can now start building with Dyad.
-                </p>
-              </div>
-            </div>
-            <span className="inline-flex h-11 shrink-0 items-center justify-center rounded-md bg-primary px-8 text-sm font-semibold text-primary-foreground shadow-xs transition-colors">
-              Start building
-            </span>
-          </div>
-        </button>
-      )}
-
       <div className="px-8 py-4">
         <div className="max-w-4xl mx-auto">
           <ProviderSettingsHeader
