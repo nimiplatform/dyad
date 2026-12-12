@@ -1,6 +1,10 @@
 # Set the default behavior, in case people don't have core.autocrlf set.
 * text=auto
 
+# The Nimi lifecycle check compares these managed texts with the LF originals.
+/AGENTS.md text eol=lf
+/.nimi/methodology/authority-authoring.yaml text eol=lf
+
 # Preserve PDF bytes, including stream lengths and cross-reference offsets.
 *.pdf binary
 

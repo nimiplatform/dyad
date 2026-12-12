@@ -187,6 +187,11 @@ import {
   unmarkMessageAsUsingFreeAgentQuota,
 } from "./free_agent_quota_handlers";
 import { AI_STREAMING_ERROR_MESSAGE_PREFIX } from "@/shared/texts";
+import {
+  appOperationCoordinator,
+  readAppResource,
+} from "../services/app_operation_coordinator";
+import { findAppOrThrow } from "../utils/find_app";
 import { getCurrentCommitHash } from "../utils/git_utils";
 import { getAiMessagesJsonIfWithinLimit } from "../utils/ai_messages_utils";
 import { readSettings, setSentinelActiveChat } from "@/main/settings";
@@ -2030,7 +2035,34 @@ ${componentSnippet}
         );
       }
 
-      // Add a placeholder assistant message immediately
+      // The app may have moved during model selection. Read its current path
+      // under the same claims that keep it and HEAD stable for the snapshot.
+      const { appId } = chat;
+      let sourceCommitHash: string;
+      try {
+        sourceCommitHash = await appOperationCoordinator.run(
+          {
+            appId,
+            operation: "chat-source-commit",
+            resources: [
+              readAppResource("app-path"),
+              readAppResource("repository-ref"),
+            ],
+            signal: abortController.signal,
+          },
+          async () => {
+            const currentApp = await findAppOrThrow(appId);
+            telemetryAppPath = getDyadAppPath(currentApp.path);
+            return getCurrentCommitHash({ path: telemetryAppPath });
+          },
+        );
+        abortController.signal.throwIfAborted();
+      } catch (error) {
+        // Stop already sent the cancelled end events while we were waiting.
+        if (abortController.signal.aborted) return req.chatId;
+        throw error;
+      }
+
       const [placeholderAssistantMessage] = await db
         .insert(messages)
         .values({
@@ -2043,9 +2075,7 @@ ${componentSnippet}
           approvalState: willUseLocalAgentStream ? "approved" : null,
           requestId: dyadRequestId,
           model: selectedModel.name,
-          sourceCommitHash: await getCurrentCommitHash({
-            path: getDyadAppPath(chat.app.path),
-          }),
+          sourceCommitHash,
         })
         .returning();
 

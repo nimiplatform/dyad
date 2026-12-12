@@ -7,6 +7,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import type { NimiLocalAppTextTurnInput } from "@nimiplatform/sdk/app";
+import { bindTestChat } from "@/testing/nimi_chat";
+import { invalidateNimiSession } from "@/main/nimi-session";
 import { writeFile, readFile, rename } from "node:fs/promises";
 import path from "node:path";
 import { getUserDataPath } from "@/paths/paths";
@@ -115,6 +118,7 @@ let harness: HybridChatHarness;
 beforeAll(async () => {
   harness = await setupHybridChatHarness({
     electronMock: h,
+    provider: { id: "nimi" },
     settings: { isTestMode: true },
     engine: true,
   });
@@ -126,10 +130,14 @@ beforeAll(async () => {
     defaultChatMode: "build",
   });
 }, 60_000);
-afterAll(async () => harness?.dispose());
+afterAll(async () => {
+  invalidateNimiSession();
+  await harness?.dispose();
+});
 beforeEach(() => {
   writeSettings({ enableClaudeCodeSubscription: true });
   calls.run.mockReset();
+  calls.reportUsage.mockClear();
   calls.operate.mockReset();
   calls.beforeDispatch.mockReset();
   calls.beforeAdmission.mockReset();
@@ -170,7 +178,173 @@ beforeEach(() => {
   });
 });
 
-it("disabling the experiment preserves existing chat history and blocks CLI dispatch", async () => {
+async function runSelectedTurn(chatId: number, prompt: string) {
+  const turns: NimiLocalAppTextTurnInput[] = [];
+  bindTestChat((turn) => turns.push(turn));
+  const result = await harness.streamChat(prompt, { chatId });
+  expect(result.eventsFor("chat:response:error")).toHaveLength(0);
+  expect(turns).toHaveLength(1);
+  expect(turns[0].selection).toMatchObject({
+    slotId: "main",
+    expectedRevision: "4",
+  });
+  expect(calls.beforeBridge).not.toHaveBeenCalled();
+  expect(calls.beforeAdmission).not.toHaveBeenCalled();
+  expect(calls.run).not.toHaveBeenCalled();
+  expect(calls.reportUsage).not.toHaveBeenCalled();
+  return turns[0];
+}
+
+it.each([true, false])(
+  "continues visible history through Nimi with a saved CLI preference (subscription %s)",
+  async (enabled) => {
+    writeSettings({ enableClaudeCodeSubscription: enabled });
+    const chatId = await ipc.chat.createChat({ appId: harness.appId });
+    await harness.db
+      .update(chats)
+      .set({
+        executionBackend: "claude-code",
+        modelSelection: {
+          provider: "claude-code",
+          name: "sonnet",
+          effortLevel: "medium",
+        },
+        claudeSessionId: "old-session",
+        claudeSessionState: "ready",
+      })
+      .where(eq(chats.id, chatId));
+    await harness.db.insert(messages).values([
+      { chatId, role: "user", content: "Earlier forked request" },
+      {
+        chatId,
+        role: "assistant",
+        content: "Earlier visible answer",
+        model: "claude-prior",
+      },
+    ]);
+    const turn = await runSelectedTurn(
+      chatId,
+      "Continue from the restored files",
+    );
+    expect(turn.messages).toContainEqual(
+      expect.objectContaining({
+        role: "assistant",
+        turnItems: [
+          {
+            type: "output",
+            output: { type: "text", text: "Earlier visible answer" },
+          },
+        ],
+      }),
+    );
+    const chat = await harness.db.query.chats.findFirst({
+      where: eq(chats.id, chatId),
+      with: { messages: true },
+    });
+    expect(chat?.messages).toMatchObject([
+      { role: "user", content: "Earlier forked request" },
+      {
+        role: "assistant",
+        content: "Earlier visible answer",
+        model: "claude-prior",
+      },
+      { role: "user", content: "Continue from the restored files" },
+      {
+        role: "assistant",
+        inferenceSource: "nimi",
+        model: "text.generate",
+        content: expect.stringContaining("Reply from the selected model."),
+      },
+    ]);
+  },
+);
+
+it("expands summary references and records native chat attribution despite a saved CLI default", async () => {
+  const source = await ipc.chat.createChat({ appId: harness.appId });
+  await harness.db.insert(messages).values({
+    chatId: source,
+    role: "user",
+    content: "violet lighthouse source context",
+  });
+  const target = await ipc.chat.createChat({ appId: harness.appId });
+  const turn = await runSelectedTurn(
+    target,
+    `Summarize from chat-id=${source}`,
+  );
+  expect(turn.messages.map((message) => message.text).join("\n")).toContain(
+    "violet lighthouse source context",
+  );
+  const chat = await harness.db.query.chats.findFirst({
+    where: eq(chats.id, target),
+    with: { messages: true },
+  });
+  expect(chat).toMatchObject({
+    executionBackend: "dyad",
+    claudeSessionId: null,
+    claudeSessionState: null,
+  });
+  expect(chat?.messages.find((m) => m.role === "assistant")).toMatchObject({
+    model: "text.generate",
+    inferenceSource: "nimi",
+  });
+});
+
+it("keeps Build security reviews read-only and includes project rules on the selected model", async () => {
+  const chatId = await ipc.chat.createChat({ appId: harness.appId });
+  await writeFile(
+    path.join(harness.appDir, "SECURITY_RULES.md"),
+    "Check violet access control",
+  );
+  const turn = await runSelectedTurn(chatId, "/security-review");
+  const system = turn.messages
+    .filter((m) => m.role === "system")
+    .map((m) => m.text)
+    .join("\n");
+  expect(system).toContain("dyad-security-finding");
+  expect(system).toContain("Check violet access control");
+  const tools = turn.tools?.map((tool) => tool.name);
+  expect(tools).toContain("read_file");
+  expect(tools).not.toContain("write_file");
+  expect(tools).not.toContain("search_replace");
+  expect(tools).not.toContain("rename_file");
+  expect(tools).not.toContain("delete_file");
+});
+
+it("refuses a saved CLI default when the Nimi session is missing and leaves the chat untouched", async () => {
+  invalidateNimiSession();
+  const chatId = await ipc.chat.createChat({ appId: harness.appId });
+  await harness.db.insert(messages).values({
+    chatId,
+    role: "assistant",
+    content: "Preserve me",
+  });
+  const result = await harness.streamChat("Do not execute", { chatId });
+  expect(result.eventsFor("chat:response:error")).toEqual([
+    expect.objectContaining({
+      payload: expect.objectContaining({
+        error: expect.stringContaining("Connect Dyad to Nimi Home"),
+      }),
+    }),
+  ]);
+  expect(calls.beforeBridge).not.toHaveBeenCalled();
+  expect(calls.run).not.toHaveBeenCalled();
+  expect(calls.reportUsage).not.toHaveBeenCalled();
+  const chat = await harness.db.query.chats.findFirst({
+    where: eq(chats.id, chatId),
+    with: { messages: true },
+  });
+  expect(chat).toMatchObject({
+    executionBackend: "dyad",
+    claudeSessionId: null,
+    claudeSessionState: null,
+    messages: [{ role: "assistant", content: "Preserve me" }],
+  });
+});
+
+// These upstream integration cases require the retired ClaudeCodeModel
+// dispatch adapter. Keep the originals for upstream comparisons. Nimi turns,
+// shared MCP tools and path admission have their own active tests.
+it.skip("disabling the experiment preserves existing chat history and blocks CLI dispatch", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.db
     .insert(messages)
@@ -194,7 +368,7 @@ it("disabling the experiment preserves existing chat history and blocks CLI disp
     writeSettings({ enableClaudeCodeSubscription: true });
   }
 });
-it("creates Claude chats from defaults, expands summaries, and persists attribution/title", async () => {
+it.skip("creates Claude chats from defaults, expands summaries, and persists attribution/title", async () => {
   const source = await ipc.chat.createChat({ appId: harness.appId });
   await harness.db.insert(messages).values({
     chatId: source,
@@ -229,7 +403,7 @@ it("creates Claude chats from defaults, expands summaries, and persists attribut
     content: "Answer",
   });
 });
-it("keeps security reviews read-only in Build and supplies the finding contract and app rules", async () => {
+it.skip("keeps security reviews read-only in Build and supplies the finding contract and app rules", async () => {
   await writeFile(
     path.join(harness.appDir, "SECURITY_RULES.md"),
     "Check violet access control",
@@ -240,7 +414,7 @@ it("keeps security reviews read-only in Build and supplies the finding contract 
   expect(calls.system).toContain("dyad-security-finding");
   expect(calls.system).toContain("Check violet access control");
 });
-it("rejects redo before deleting history or appending to the CLI session", async () => {
+it.skip("rejects redo before deleting history or appending to the CLI session", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.streamChat("Remember this", { chatId });
   const before = await harness.db.query.messages.findMany({
@@ -259,7 +433,7 @@ it("rejects redo before deleting history or appending to the CLI session", async
   expect(JSON.stringify(retry.events)).toContain("Start a new chat to retry");
 });
 
-it("keeps the admitted model when the picker changes before backend dispatch", async () => {
+it.skip("keeps the admitted model when the picker changes before backend dispatch", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   calls.beforeDispatch.mockImplementationOnce(async () => {
     await harness.db
@@ -282,7 +456,7 @@ it("keeps the admitted model when the picker changes before backend dispatch", a
   });
 });
 
-it("starts a fresh session with copied visible history rather than replaying an old CLI session", async () => {
+it.skip("starts a fresh session with copied visible history rather than replaying an old CLI session", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.db.insert(messages).values([
     { chatId, role: "user", content: "Earlier forked request" },
@@ -300,7 +474,7 @@ it("starts a fresh session with copied visible history rather than replaying an 
   expect(turn.prompt).toContain("not requests to replay");
 });
 
-it("resolves the claimed app path after usage preflight", async () => {
+it.skip("resolves the claimed app path after usage preflight", async () => {
   const app = await harness.db.query.apps.findFirst({
     where: eq(apps.id, harness.appId),
   });
@@ -328,7 +502,7 @@ it("resolves the claimed app path after usage preflight", async () => {
   }
 });
 
-it("does not strand a new chat in running state when bridge setup fails", async () => {
+it.skip("does not strand a new chat in running state when bridge setup fails", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   calls.beforeBridge.mockRejectedValueOnce(
     new Error("simulated setup failure"),
@@ -357,7 +531,7 @@ async function connectTools(turn: { mcpConfigPath: string }) {
   return client;
 }
 
-it("keeps third-party MCP tools visible when the sandbox description exceeds the CLI limit", async () => {
+it.skip("keeps third-party MCP tools visible when the sandbox description exceeds the CLI limit", async () => {
   calls.mcpToolDefs = [
     {
       jsName: "stripe_create_customer",
@@ -405,7 +579,7 @@ it("keeps third-party MCP tools visible when the sandbox description exceeds the
   expect(calls.system).toContain("stripe_create_customer");
 });
 
-it("executes real Dyad file tools through MCP and persists safe shared cards", async () => {
+it.skip("executes real Dyad file tools through MCP and persists safe shared cards", async () => {
   calls.operate.mockImplementationOnce(async (turn) => {
     const client = await connectTools(turn);
     try {
@@ -446,7 +620,7 @@ it("executes real Dyad file tools through MCP and persists safe shared cards", a
   ).toContain("hello");
 });
 
-it("parks a questionnaire behind a decision barrier, survives renderer resubscription, and persists answers", async () => {
+it.skip("parks a questionnaire behind a decision barrier, survives renderer resubscription, and persists answers", async () => {
   const { userInputRegistry } = await import("@/user_input/main");
   const { recoverQuestionnaires } =
     await import("@/user_input/questionnaire_journal");
@@ -516,7 +690,7 @@ it("parks a questionnaire behind a decision barrier, survives renderer resubscri
   );
 });
 
-it("enforces shared validation and cancellation-safe permission denial before mutation", async () => {
+it.skip("enforces shared validation and cancellation-safe permission denial before mutation", async () => {
   writeSettings({ agentToolConsents: { write_file: "never" } });
   calls.operate.mockImplementationOnce(async (turn) => {
     const client = await connectTools(turn);
@@ -572,7 +746,7 @@ it.skipIf(process.env.DYAD_REAL_CLAUDE_SMOKE !== "1")(
   180_000,
 );
 
-it("drains a parked questionnaire when the CLI dies without cancelling the outer actor", async () => {
+it.skip("drains a parked questionnaire when the CLI dies without cancelling the outer actor", async () => {
   const { userInputRegistry } = await import("@/user_input/main");
   const { recoverQuestionnaires } =
     await import("@/user_input/questionnaire_journal");
@@ -621,7 +795,7 @@ it("drains a parked questionnaire when the CLI dies without cancelling the outer
   }
 }, 15_000);
 
-it("releases a parked questionnaire when the CLI stops waiting and keeps serving later calls", async () => {
+it.skip("releases a parked questionnaire when the CLI stops waiting and keeps serving later calls", async () => {
   const { userInputRegistry } = await import("@/user_input/main");
   const { recoverQuestionnaires } =
     await import("@/user_input/questionnaire_journal");
@@ -678,7 +852,7 @@ it("releases a parked questionnaire when the CLI stops waiting and keeps serving
   expect(content).toContain("Request timed out");
 }, 15_000);
 
-it.each(["SDK cancellation", "CLI idle abandonment"] as const)(
+it.skip.each(["SDK cancellation", "CLI idle abandonment"] as const)(
   "persists late execution success separately from %s and fences queued edits appropriately",
   async (timeoutMode) => {
     const { runTypeChecksTool } =
@@ -806,7 +980,7 @@ it.each(["SDK cancellation", "CLI idle abandonment"] as const)(
   15_000,
 );
 
-it("preserves Dyad whole-line edit, grep, rename/delete and Git semantics through MCP", async () => {
+it.skip("preserves Dyad whole-line edit, grep, rename/delete and Git semantics through MCP", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.db
     .update(chats)
@@ -877,7 +1051,7 @@ it("preserves Dyad whole-line edit, grep, rename/delete and Git semantics throug
   await harness.streamChat("Exercise guarded file operations", { chatId });
 });
 
-it("preserves the primary turn failure when bridge cleanup also fails", async () => {
+it.skip("preserves the primary turn failure when bridge cleanup also fails", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   calls.run.mockRejectedValueOnce(new Error("primary inference failure"));
   calls.afterBridgeClose.mockRejectedValueOnce(
@@ -897,7 +1071,7 @@ it("preserves the primary turn failure when bridge cleanup also fails", async ()
   ).toMatchObject({ claudeSessionState: "interrupted" });
 });
 
-it("shows a failed Claude Code result in the chat error", async () => {
+it.skip("shows a failed Claude Code result in the chat error", async () => {
   calls.run.mockImplementationOnce(async (turn) => {
     await turn.onEvent({
       type: "system",
@@ -920,7 +1094,7 @@ it("shows a failed Claude Code result in the chat error", async () => {
   );
 });
 
-it("does not publish a cancelled Claude turn before owned work drains", async () => {
+it.skip("does not publish a cancelled Claude turn before owned work drains", async () => {
   let entered!: () => void;
   let release!: () => void;
   let aborted!: () => void;
@@ -955,7 +1129,7 @@ it("does not publish a cancelled Claude turn before owned work drains", async ()
   );
 });
 
-it("admits non-Pro Claude Agent turns without charging Dyad credits", async () => {
+it.skip("admits non-Pro Claude Agent turns without charging Dyad credits", async () => {
   const chatId = await ipc.chat.createChat({
     appId: harness.appId,
     initialChatMode: "local-agent",
@@ -980,7 +1154,7 @@ it("admits non-Pro Claude Agent turns without charging Dyad credits", async () =
   );
 });
 
-it("starts a fresh session for a legacy manifest without a billing baseline", async () => {
+it.skip("starts a fresh session for a legacy manifest without a billing baseline", async () => {
   const chatId = await ipc.chat.createChat({ appId: harness.appId });
   await harness.streamChat("First turn", { chatId });
   const firstSession = calls.run.mock.calls[0][0].sessionId;
