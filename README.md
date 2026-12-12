@@ -9,7 +9,7 @@ More info at: [https://dyad.sh/](https://dyad.sh/)
 ## 🚀 Features
 
 - ⚡️ **Local**: Fast, private and no lock-in.
-- 🛠 **Model selection**: Select a local model or a configured cloud connection in Dyad’s Nimi Model settings.
+- 🛠 Use the Nimi button at the edge of the window to choose a local model or a cloud connection.
 - 🖥️ **Cross-platform**: Easy to run on Mac or Windows.
 
 ## 📦 Download
@@ -35,9 +35,9 @@ If you're interested in contributing to dyad, please read our [contributing](./C
 
 ## Nimi adaptation
 
-The `nimi` branch starts from Dyad 1.25.0-beta.1 at `fc5d8c1fde58c411c5b143f0af8130f9e9479ea9`. It also includes the upstream v1.24.0 stable release at `8d53e02914cdcff53d55b0e0413becb4aaa48645`. That release promoted the version metadata on the stable branch; this fork retains its newer 1.25.0-beta.1 base and Nimi App version. The app keeps its Electron workspace, SQLite database, project files, and Git history. The Nimi build targets macOS arm64 and Windows x64. Run `pnpm dev` under Nimi Home for the supervised desktop workspace. Use `pnpm dev:web` for the HTTPS companion. Configure model connections in Home and select them in Dyad’s Model settings. Original notices and the separate license for `src/pro` apply.
+The `nimi` branch starts from Dyad 1.25.0-beta.1 at `fc5d8c1fde58c411c5b143f0af8130f9e9479ea9`. It also includes the upstream v1.24.0 stable release at `8d53e02914cdcff53d55b0e0413becb4aaa48645`. That release promoted the version metadata on the stable branch; this fork retains its newer 1.25.0-beta.1 base and Nimi App version. The app keeps its Electron workspace, SQLite database, project files, and Git history. The Nimi build targets macOS arm64 and Windows x64. Run `pnpm dev` under Nimi Home for the supervised desktop workspace. Use `pnpm dev:web` for the HTTPS companion. Choose the model in the side drawer. Dyad Pro billing remains in Dyad settings. Original notices and the separate license for `src/pro` apply.
 
 
-For local prerelease testing, pack SDK, Kit (including the native package for your OS), the Vercel AI adapter and App Tools from a matching Nimi checkout. Follow the local package workflow in the [App Tools guide](https://github.com/nimiplatform/nimi/blob/main/app-tools/README.md). Use these tarballs in a development checkout. Public release builds require all pinned packages to be available from npm and a lockfile generated from those published packages.
+Install the public dependencies with the pinned pnpm version and `pnpm install --frozen-lockfile`. The lockfile includes the SDK, Kit, the Vercel AI adapter and App Tools.
 
 The hosted companion needs its own registered source and the primary PC's approval. In Home, grant the Web source the operations you want to use on the installed Dyad workspace. Reading a saved answer and creating a new planning chat are separate grants.
