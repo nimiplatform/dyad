@@ -1,7 +1,6 @@
 import { useState } from "react";
 import {
   ArrowUp,
-  Info,
   KeyRound,
   Trash2,
   Clipboard,
@@ -27,13 +26,6 @@ import { Button } from "@/components/ui/button";
 import { UserSettings } from "@/lib/schemas";
 import { showError } from "@/lib/toast";
 
-// Helper function to mask ENV API keys (move or duplicate if needed elsewhere)
-const maskEnvApiKey = (key: string | undefined): string => {
-  if (!key) return "Not Set";
-  if (key.length < 8) return "****";
-  return `${key.substring(0, 4)}...${key.substring(key.length - 4)}`;
-};
-
 const maskUserApiKey = (key: string | undefined): string => {
   if (!key) return "Not Set";
   if (key.length < 12) return "••••••••";
@@ -44,8 +36,6 @@ interface ApiKeyConfigurationProps {
   provider: string;
   providerDisplayName: string;
   settings: UserSettings | null | undefined;
-  envVars: Record<string, string | undefined>;
-  envVarName?: string;
   isSaving: boolean;
   isTesting: boolean;
   saveError: string | null;
@@ -55,7 +45,6 @@ interface ApiKeyConfigurationProps {
   onSaveKey: (value: string) => Promise<void>;
   onTestKey?: (value: string) => Promise<void>;
   onDeleteKey: () => Promise<void>;
-  isDyad: boolean;
   updateSettings: (settings: Partial<UserSettings>) => Promise<UserSettings>;
   highlightPasteButton?: boolean;
   onDismissPasteHighlight?: () => void;
@@ -65,8 +54,6 @@ export function ApiKeyConfiguration({
   provider,
   providerDisplayName,
   settings,
-  envVars,
-  envVarName,
   isSaving,
   isTesting,
   saveError,
@@ -76,7 +63,6 @@ export function ApiKeyConfiguration({
   onSaveKey,
   onTestKey,
   onDeleteKey,
-  isDyad,
   updateSettings,
   highlightPasteButton = false,
   onDismissPasteHighlight,
@@ -95,14 +81,9 @@ export function ApiKeyConfiguration({
     setShowUserApiKey(false);
   };
 
-  // Special handling for Azure OpenAI which requires environment variables
   if (provider === "azure") {
     return (
-      <AzureConfiguration
-        settings={settings}
-        envVars={envVars}
-        updateSettings={updateSettings}
-      />
+      <AzureConfiguration settings={settings} updateSettings={updateSettings} />
     );
   }
   // Special handling for Google Vertex AI which uses service account credentials
@@ -110,35 +91,19 @@ export function ApiKeyConfiguration({
     return <VertexConfiguration />;
   }
 
-  const envApiKey = envVarName ? envVars[envVarName] : undefined;
   const userApiKey = settings?.providerSettings?.[provider]?.apiKey?.value;
 
   const isValidUserKey =
     !!userApiKey &&
     !userApiKey.startsWith("Invalid Key") &&
     userApiKey !== "Not Set";
-  const hasEnvKey = !!envApiKey;
   const isMutatingKey = isSaving || isTesting;
-
-  const activeKeySource = isValidUserKey
-    ? "settings"
-    : hasEnvKey
-      ? "env"
-      : "none";
-
-  const defaultAccordionValue = [];
-  if (isValidUserKey || !hasEnvKey) {
-    defaultAccordionValue.push("settings-key");
-  }
-  if (!isDyad && hasEnvKey) {
-    defaultAccordionValue.push("env-key");
-  }
 
   return (
     <Accordion
       multiple
       className="w-full space-y-4"
-      defaultValue={defaultAccordionValue}
+      defaultValue={["settings-key"]}
     >
       <AccordionItem
         value="settings-key"
@@ -186,11 +151,6 @@ export function ApiKeyConfiguration({
                     )}
                   </Button>
                 </div>
-                {activeKeySource === "settings" && (
-                  <p className="text-xs text-green-600 dark:text-green-400 mt-1">
-                    This key is currently active.
-                  </p>
-                )}
               </AlertDescription>
             </Alert>
           )}
@@ -287,65 +247,9 @@ export function ApiKeyConfiguration({
                 {testSuccessMessage}
               </p>
             )}
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Setting a key here will override the environment variable (if
-              set).
-            </p>
           </div>
         </AccordionContent>
       </AccordionItem>
-
-      {!isDyad && envVarName && (
-        <AccordionItem
-          value="env-key"
-          className="border rounded-lg px-4 bg-(--background-lightest)"
-        >
-          <AccordionTrigger className="text-lg font-medium hover:no-underline cursor-pointer">
-            API Key from Environment Variable
-          </AccordionTrigger>
-          <AccordionContent className="pt-4">
-            {hasEnvKey ? (
-              <Alert variant="default">
-                <KeyRound className="h-4 w-4" />
-                <AlertTitle>Environment Variable Key ({envVarName})</AlertTitle>
-                <AlertDescription>
-                  <p className="font-mono text-sm">
-                    {maskEnvApiKey(envApiKey)}
-                  </p>
-                  {activeKeySource === "env" && (
-                    <p className="text-xs text-green-600 dark:text-green-400 mt-1">
-                      This key is currently active (no settings key set).
-                    </p>
-                  )}
-                  {activeKeySource === "settings" && (
-                    <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
-                      This key is currently being overridden by the key set in
-                      Settings.
-                    </p>
-                  )}
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <Alert variant="default">
-                <Info className="h-4 w-4" />
-                <AlertTitle>Environment Variable Not Set</AlertTitle>
-                <AlertDescription>
-                  The{" "}
-                  <code className="font-mono bg-gray-100 dark:bg-gray-800 px-1 rounded text-xs">
-                    {envVarName}
-                  </code>{" "}
-                  environment variable is not set.
-                </AlertDescription>
-              </Alert>
-            )}
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
-              This key is set outside the application. If present, it will be
-              used only if no key is configured in the Settings section above.
-              Requires app restart to detect changes.
-            </p>
-          </AccordionContent>
-        </AccordionItem>
-      )}
     </Accordion>
   );
 }

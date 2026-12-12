@@ -4,10 +4,9 @@ import type {
   UserSettings,
 } from "@/lib/schemas";
 import { getModelPreferenceKey } from "@/lib/modelEffort";
-import { modelForChatBackend, nimiTextSelection } from "@/shared/execution_backend";
+import { nimiTextSelection } from "@/shared/execution_backend";
 
 export async function resolveModelSelection({
-  model,
   preferredEffortLevel,
 }: {
   model: LargeLanguageModel;
@@ -22,11 +21,12 @@ export async function resolveModelSelection({
 export async function resolveDefaultModelSelection(
   settings: UserSettings,
 ): Promise<ModelSelection> {
-  const selectedModel = modelForChatBackend(undefined, settings);
   return resolveModelSelection({
-    model: selectedModel,
+    model: nimiTextSelection,
     preferredEffortLevel:
-      settings.modelEffortPreferences?.[getModelPreferenceKey(selectedModel)],
+      settings.modelEffortPreferences?.[
+        getModelPreferenceKey(nimiTextSelection)
+      ],
   });
 }
 

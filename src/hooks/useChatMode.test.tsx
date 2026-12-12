@@ -11,7 +11,6 @@ import type { UserSettings } from "@/lib/schemas";
 import { useChatMode } from "./useChatMode";
 
 const mocks = vi.hoisted(() => ({
-  envVars: {} as Record<string, string | undefined>,
   isQuotaExceeded: false,
   isQuotaLoading: true,
   settings: {} as UserSettings,
@@ -21,7 +20,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("./useSettings", () => ({
   useSettings: () => ({
     settings: mocks.settings,
-    envVars: mocks.envVars,
     updateSettings: mocks.updateSettings,
   }),
 }));
@@ -71,7 +69,6 @@ function makeWrapper(manuallySelected = false, initialChat?: Chat) {
 
 describe("useChatMode without an active chat", () => {
   beforeEach(() => {
-    mocks.envVars = {};
     mocks.isQuotaExceeded = false;
     mocks.isQuotaLoading = true;
     mocks.settings = makeSettings();
@@ -95,7 +92,7 @@ describe("useChatMode without an active chat", () => {
     expect(result.current.selectedMode).toBe("build");
   });
 
-  it("shows Build when the automatic Google-only fallback applies", () => {
+  it("keeps Agent when an old provider key is present", () => {
     mocks.isQuotaLoading = false;
     mocks.settings = makeSettings({
       selectedChatMode: "local-agent",
@@ -108,13 +105,12 @@ describe("useChatMode without an active chat", () => {
       wrapper: makeWrapper(),
     });
 
-    expect(result.current.selectedMode).toBe("build");
+    expect(result.current.selectedMode).toBe("local-agent");
   });
 });
 
 describe("useChatMode with an active chat", () => {
   beforeEach(() => {
-    mocks.envVars = {};
     mocks.isQuotaExceeded = false;
     mocks.isQuotaLoading = false;
     mocks.settings = makeSettings({

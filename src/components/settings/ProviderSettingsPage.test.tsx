@@ -31,7 +31,6 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/hooks/useSettings", () => ({
   useSettings: () => ({
     settings: mocks.settings,
-    envVars: {},
     loading: false,
     error: null,
     updateSettings: mocks.updateSettings,

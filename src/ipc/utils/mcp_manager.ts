@@ -197,6 +197,7 @@ export class McpManager {
             connection: s.connection,
             callbackPort: s.oauthCallbackPort ?? undefined,
             scope: s.oauthScope ?? undefined,
+            serverUrl: s.url,
             preregisteredClientId: s.oauthClientId ?? undefined,
             preregisteredClientSecret: s.oauthClientSecret
               ? decryptFromString(s.oauthClientSecret) || undefined

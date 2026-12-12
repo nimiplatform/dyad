@@ -24,6 +24,7 @@ describe("chat mode preconditions", () => {
   beforeAll(async () => {
     harness = await setupChatFlowHarness({
       electronMock: h,
+      provider: { id: "nimi" },
       selectedModel: { provider: "auto", name: "free-pro" },
       settings: {
         defaultChatMode: "build",
@@ -39,13 +40,16 @@ describe("chat mode preconditions", () => {
     await harness?.dispose();
   });
 
-  it("rejects Free Pro Build before accepting or latching the turn", async () => {
+  it("rejects a turn without a Nimi session before persisting the prompt or latching Build", async () => {
     const result = await harness.streamChat("stale build request", {
       requestedChatMode: "build",
       userInputRequestId: "stale-build-request",
     });
 
     expect(result.eventsFor("chat:response:error")).toHaveLength(1);
+    expect(JSON.stringify(result.eventsFor("chat:response:error"))).toContain(
+      "Nimi Home",
+    );
     expect(result.messages).toHaveLength(0);
     const chat = await harness.db.query.chats.findFirst({
       where: eq(chats.id, harness.chatId),

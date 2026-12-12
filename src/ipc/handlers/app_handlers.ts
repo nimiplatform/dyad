@@ -52,7 +52,6 @@ import {
   setCurrentlySelectedAppId,
   startAppGarbageCollection,
 } from "../utils/process_manager";
-import { getEnvVar } from "../utils/read_env";
 import { readSettings } from "../../main/settings";
 import { addLog, addLogs } from "../../lib/log_store";
 import { IS_TEST_BUILD } from "../utils/test_utils";
@@ -122,7 +121,6 @@ import {
 } from "../../supabase_admin/supabase_management_client";
 import { createLoggedHandler } from "./safe_handle";
 import { registerTrustedIpcHandler } from "./trusted_handle";
-import { getLanguageModelProviders } from "../shared/language_model_helpers";
 import {
   createCloudSandboxShareLink,
   getCloudSandboxStatus,
@@ -1303,20 +1301,6 @@ export function registerAppHandlers() {
         cause: error,
       });
     }
-  });
-
-  // Do NOT use typed handler for this, it contains sensitive information.
-  registerTrustedIpcHandler("get-env-vars", async () => {
-    const envVars: Record<string, string | undefined> = {};
-    const providers = await getLanguageModelProviders();
-    for (const provider of providers) {
-      if (provider.envVarName) {
-        envVars[provider.envVarName] = getEnvVar(provider.envVarName);
-      }
-    }
-    // Azure setup detection needs the resource name in addition to its API key.
-    envVars["AZURE_RESOURCE_NAME"] = getEnvVar("AZURE_RESOURCE_NAME");
-    return envVars;
   });
 
   createTypedHandler(appContracts.runApp, async (_, params) => {

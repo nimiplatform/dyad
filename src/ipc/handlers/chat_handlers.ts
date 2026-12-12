@@ -1,4 +1,5 @@
 import { normalizeModelSelection } from "../utils/model_effort";
+import { nimiTextSelection } from "@/shared/execution_backend";
 import {
   claudeStatus,
   listClaudeModels,
@@ -375,7 +376,19 @@ export function registerChatHandlers() {
       updates.chatMode = chatMode;
     }
     if (modelSelection !== undefined) {
-      updates.modelSelection = modelSelection ? await normalizeModelSelection(modelSelection) : null;
+      if (
+        modelSelection &&
+        (modelSelection.provider !== nimiTextSelection.provider ||
+          modelSelection.name !== nimiTextSelection.name)
+      ) {
+        throw new DyadError(
+          "Choose a chat model with the Nimi button at the edge of the window.",
+          DyadErrorKind.Precondition,
+        );
+      }
+      updates.modelSelection = modelSelection
+        ? await normalizeModelSelection(modelSelection)
+        : null;
     }
     if (Object.keys(updates).length === 0) {
       return;

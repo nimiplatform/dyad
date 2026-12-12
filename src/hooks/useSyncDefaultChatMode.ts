@@ -7,7 +7,7 @@ import { useLanguageModelProviders } from "./useLanguageModelProviders";
 import { useSettings } from "./useSettings";
 
 export function useSyncDefaultChatMode(): void {
-  const { settings, envVars, updateSettings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { isAnyProviderSetup, isLoading: providersLoading } =
     useLanguageModelProviders();
   const hasConfiguredProvider = !providersLoading && isAnyProviderSetup();
@@ -30,7 +30,7 @@ export function useSyncDefaultChatMode(): void {
       return;
     }
 
-    const effectiveDefault = getHomeDefaultChatMode(settings, envVars);
+    const effectiveDefault = getHomeDefaultChatMode(settings);
     if (effectiveDefault === "local-agent") {
       updateInFlightRef.current = true;
       void updateSettings({ selectedChatMode: effectiveDefault })
@@ -42,7 +42,6 @@ export function useSyncDefaultChatMode(): void {
         });
     }
   }, [
-    envVars,
     hasConfiguredProvider,
     hasManuallySelectedChatMode,
     providersLoading,

@@ -58,7 +58,7 @@ import {
   type FirstPromptSagaProjection,
 } from "./projection";
 import type { FirstPromptEvent, FirstPromptPayload } from "./state";
-import { resolveFirstPromptDefaultChatMode } from "./provider_resume";
+import { getHomeDefaultChatMode } from "@/lib/homeChatMode";
 import {
   mergeRejectedPromptIntoChatDraft,
   mergeRejectedAttachmentsIntoChatDraft,
@@ -101,7 +101,7 @@ export function FirstPromptProvider({
   const queryClient = useQueryClient();
   const { t } = useTranslation("home");
   const posthog = usePostHog();
-  const { settings, envVars } = useSettings();
+  const { settings } = useSettings();
   const { refreshApps } = useLoadApps();
   const { selectChat } = useSelectChat();
   const openPreviewIfSetupRequired = useOpenPreviewIfSetupRequired();
@@ -328,7 +328,7 @@ export function FirstPromptProvider({
                   controller.send({
                     type: "PROVIDER_CONFIGURED",
                     defaultChatMode: settings
-                      ? resolveFirstPromptDefaultChatMode({ settings, envVars })
+                      ? getHomeDefaultChatMode(settings)
                       : undefined,
                   });
                 }}

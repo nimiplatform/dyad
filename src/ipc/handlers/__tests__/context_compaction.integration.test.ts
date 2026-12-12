@@ -33,6 +33,7 @@ import { h } from "@/testing/hybrid.setup";
 import { ipc } from "@/ipc/types";
 import { versionPreviewHandlerService } from "@/ipc/handlers/version_handlers";
 import { chatTurnIntents, chats, messages } from "@/db/schema";
+import { parseAiMessagesJson } from "@/ipc/utils/ai_messages_utils";
 import {
   getCurrentCommitHash,
   gitAddAll,
@@ -270,6 +271,31 @@ describe("context compaction (integration)", () => {
     expect(contents).toContain("Key Decisions Made");
     // The agent still completes the response in the same turn.
     expect(contents).toContain("END OF COMPACTED TURN.");
+
+    const saved = messages.find(
+      (message) =>
+        !message.isCompactionSummary &&
+        message.content?.includes("END OF COMPACTED TURN."),
+    );
+    expect(saved).toBeDefined();
+    const history = parseAiMessagesJson(saved!);
+    const call = history
+      .flatMap((message) =>
+        message.role === "assistant" && Array.isArray(message.content)
+          ? message.content.filter((part) => part.type === "tool-call")
+          : [],
+      )
+      .find((part) => part.toolName === "read_file");
+    expect(call).toBeDefined();
+    const results = history.flatMap((message) =>
+      message.role === "tool" ? message.content : [],
+    );
+    expect(results).toContainEqual(
+      expect.objectContaining({
+        type: "tool-result",
+        toolCallId: call?.toolCallId,
+      }),
+    );
 
     const summaryRow = messages.find((message) => message.isCompactionSummary);
     expect(summaryRow).toBeDefined();

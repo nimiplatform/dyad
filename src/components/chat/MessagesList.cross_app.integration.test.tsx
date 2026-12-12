@@ -45,7 +45,10 @@ describe("MessagesList modified-files card across apps", () => {
   const expectNoMismatchedQueries = async (since: number) => {
     // Wait for every call the switch kicked off, and their follow-ups, to settle.
     await act(async () => {
-      await harness.bridge.settleInFlight();
+      // Match the Windows resource sampler startup budget used by harness teardown.
+      await harness.bridge.settleInFlight(
+        process.platform === "win32" ? 20_000 : undefined,
+      );
     });
     const calls = versionChangeCalls(since);
     expect(

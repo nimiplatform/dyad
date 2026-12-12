@@ -9,6 +9,7 @@ import {
 } from "@/testing/handler_test_harness";
 import { deleteChatJournals } from "@/ipc/services/chat_journal_cleanup";
 import { registerChatHandlers } from "./chat_handlers";
+import { nimiTextSelection } from "@/shared/execution_backend";
 
 const cli = vi.hoisted(() => ({
   status: vi.fn().mockResolvedValue({ connected: true }),
@@ -136,7 +137,7 @@ describe("registerChatHandlers", () => {
   });
 
   it.each(["dyad", "claude-code"] as const)(
-    "switches an empty %s chat backend and rejects switching once messages exist",
+    "preserves %s history and rejects a direct provider selection in empty and populated chats",
     async (executionBackend) => {
       const appId = Number(
         harness.db.insert(apps).values({ name: "switch", path: "switch" }).run()
@@ -146,21 +147,25 @@ describe("registerChatHandlers", () => {
         harness.db.insert(chats).values({ appId, executionBackend }).run()
           .lastInsertRowid,
       );
-      const modelSelection = {
-        provider: executionBackend === "dyad" ? "claude-code" : "auto",
-        name: executionBackend === "dyad" ? "sonnet" : "auto",
+      const external = {
+        provider: "other",
+        name: "external",
         effortLevel: "medium",
       };
+      await expect(
+        harness.invokeHandler("update-chat", {
+          chatId,
+          modelSelection: external,
+        }),
+      ).rejects.toMatchObject({ kind: DyadErrorKind.Precondition });
+      const modelSelection = { ...nimiTextSelection, effortLevel: "medium" };
       await harness.invokeHandler("update-chat", { chatId, modelSelection });
       const updated = harness.db
         .select()
         .from(chats)
         .where(eq(chats.id, chatId))
         .get();
-      expect(updated).toMatchObject({
-        executionBackend: executionBackend === "dyad" ? "claude-code" : "dyad",
-        modelSelection,
-      });
+      expect(updated).toMatchObject({ executionBackend, modelSelection });
       harness.db
         .insert(messages)
         .values({
@@ -172,11 +177,7 @@ describe("registerChatHandlers", () => {
       await expect(
         harness.invokeHandler("update-chat", {
           chatId,
-          modelSelection: {
-            provider: executionBackend === "dyad" ? "auto" : "claude-code",
-            name: "sonnet",
-            effortLevel: "medium",
-          },
+          modelSelection: external,
         }),
       ).rejects.toMatchObject({ kind: DyadErrorKind.Precondition });
       expect(

@@ -1,10 +1,5 @@
 import { z } from "zod";
 import { PagefileModeSchema } from "../shared/pagefile_telemetry";
-import {
-  isGoogleProviderSetup,
-  isNonGoogleProviderSetup,
-} from "./providerUtils";
-
 export const SecretSchema = z.object({
   value: z.string(),
   encryptionType: z.enum(["electron-safe-storage", "plaintext"]).optional(),
@@ -802,30 +797,9 @@ export function shouldShowPnpmMinimumReleaseAgeWarning(
   );
 }
 
-/**
- * Gets the effective default chat mode based on settings and Pro status.
- * - Explicit non-Agent defaults are always honored
- * - Pro users default to Agent
- * - Non-Pro users default to Basic Agent; quota is enforced when sending
- * - Google-only users fall back to Build because free Gemini keys commonly
- *   have limits that are too restrictive for Agent mode
- */
-export function getEffectiveDefaultChatMode(
-  settings: UserSettings,
-  envVars: Record<string, string | undefined>,
-): ChatMode {
-  const isPro = isDyadProEnabled(settings);
-  const hasGoogleProviderSetup = isGoogleProviderSetup(settings, envVars);
-  const hasNonGoogleProviderSetup = isNonGoogleProviderSetup(settings, envVars);
-
-  if (settings.defaultChatMode && settings.defaultChatMode !== "local-agent") {
-    return settings.defaultChatMode;
-  }
-
-  if (isPro) return "local-agent";
-  if (settings.defaultChatMode === "local-agent") return "local-agent";
-  if (hasGoogleProviderSetup && !hasNonGoogleProviderSetup) return "build";
-  return "local-agent";
+// The model selected in Home does not change the project workflow. Agent quota is checked on submission.
+export function getEffectiveDefaultChatMode(settings: UserSettings): ChatMode {
+  return settings.defaultChatMode ?? "local-agent";
 }
 
 /**

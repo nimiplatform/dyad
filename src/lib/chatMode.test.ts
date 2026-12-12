@@ -23,7 +23,6 @@ describe("chat mode resolution", () => {
       resolveChatMode({
         storedChatMode: null,
         settings: makeSettings({ defaultChatMode: "ask" }),
-        envVars: {},
       }),
     ).toEqual({ mode: "ask" });
   });
@@ -33,7 +32,6 @@ describe("chat mode resolution", () => {
       resolveChatMode({
         storedChatMode: "plan",
         settings: makeSettings({ defaultChatMode: "build" }),
-        envVars: {},
       }),
     ).toEqual({ mode: "plan" });
   });
@@ -48,13 +46,12 @@ describe("chat mode resolution", () => {
             openai: { apiKey: { value: "test-key" } },
           },
         }),
-        envVars: {},
       }),
     ).toEqual({ mode: "local-agent" });
   });
 
   it("defaults free users without a provider to basic agent", () => {
-    expect(getEffectiveDefaultChatMode(makeSettings(), {})).toBe("local-agent");
+    expect(getEffectiveDefaultChatMode(makeSettings())).toBe("local-agent");
   });
 
   it("defaults free users with a non-Google provider to basic agent", () => {
@@ -64,17 +61,17 @@ describe("chat mode resolution", () => {
       },
     });
 
-    expect(getEffectiveDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getEffectiveDefaultChatMode(settings)).toBe("local-agent");
   });
 
-  it("uses the Google-only automatic Build default", () => {
+  it("keeps Agent when only an old Google credential is present", () => {
     const settings = makeSettings({
       providerSettings: {
         google: { apiKey: { value: "test-key" } },
       },
     });
 
-    expect(getEffectiveDefaultChatMode(settings, {})).toBe("build");
+    expect(getEffectiveDefaultChatMode(settings)).toBe("local-agent");
   });
 
   it("uses basic agent when Google and another provider are configured", () => {
@@ -85,7 +82,7 @@ describe("chat mode resolution", () => {
       },
     });
 
-    expect(getEffectiveDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getEffectiveDefaultChatMode(settings)).toBe("local-agent");
   });
 
   it("honors an explicit local-agent default for Google-only users", () => {
@@ -96,25 +93,25 @@ describe("chat mode resolution", () => {
       },
     });
 
-    expect(getEffectiveDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getEffectiveDefaultChatMode(settings)).toBe("local-agent");
   });
 
   it("preserves an explicit Build default", () => {
     expect(
-      getEffectiveDefaultChatMode(
-        makeSettings({ defaultChatMode: "build" }),
-        {},
-      ),
+      getEffectiveDefaultChatMode(makeSettings({ defaultChatMode: "build" })),
     ).toBe("build");
   });
 
-  it("detects eligible providers from environment variables", () => {
-    expect(
-      getEffectiveDefaultChatMode(makeSettings(), {
-        OPENROUTER_API_KEY: "test-key",
-      }),
-    ).toBe("local-agent");
-  });
+  it.each(["ask", "build", "plan", "local-agent"] as const)(
+    "preserves an explicit %s default when account settings change",
+    (defaultChatMode) => {
+      const settings = makeSettings({ defaultChatMode });
+      expect(getEffectiveDefaultChatMode(settings)).toBe(defaultChatMode);
+      expect(
+        getEffectiveDefaultChatMode({ ...settings, enableDyadPro: true }),
+      ).toBe(defaultChatMode);
+    },
+  );
 
   it("defaults Pro users to Agent", () => {
     const settings = makeSettings({
@@ -124,6 +121,6 @@ describe("chat mode resolution", () => {
       },
     });
 
-    expect(getEffectiveDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getEffectiveDefaultChatMode(settings)).toBe("local-agent");
   });
 });

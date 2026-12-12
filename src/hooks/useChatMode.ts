@@ -28,7 +28,7 @@ const chatListQueryFilter = {
 
 export function useChatMode(chatId: number | null | undefined) {
   const queryClient = useQueryClient();
-  const { settings, envVars, updateSettings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const hasManuallySelectedChatMode = useAtomValue(
     hasManuallySelectedChatModeAtom,
   );
@@ -44,7 +44,7 @@ export function useChatMode(chatId: number | null | undefined) {
   const effectiveDefaultMode = settings
     ? getFreeProCompatibleChatMode(
         selectedModel ?? settings.selectedModel,
-        getEffectiveDefaultChatMode(settings, envVars),
+        getEffectiveDefaultChatMode(settings),
       )
     : "build";
 

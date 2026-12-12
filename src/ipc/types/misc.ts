@@ -617,13 +617,6 @@ export const miscContracts = {
     output: PortalMigrateCreateResultSchema,
   }),
 
-  // Environment variables (global, not app-specific)
-  getEnvVars: defineContract({
-    channel: "get-env-vars",
-    input: z.void(),
-    output: z.record(z.string(), z.string().optional()),
-  }),
-
   // App-specific env vars
   getAppEnvVars: defineContract({
     channel: "get-app-env-vars",

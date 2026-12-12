@@ -27,6 +27,17 @@ it("resolves callback, promise and Playwright API requests in launched Node, pre
     const file = path.join(dir, PREVIEW_DNS_RELATIVE_PATH);
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, buildPreviewDnsSource());
+    const resolver = path.join(dir, "test-dns.cjs");
+    await writeFile(
+      resolver,
+      `
+const dns = require('node:dns');
+const lookup = dns.promises.lookup;
+dns.promises.lookup = (host, ...args) => host === 'app-42.localhost.invalid'
+  ? Promise.reject(Object.assign(new Error('unrelated host'), { code: 'ENOTFOUND' }))
+  : lookup(host, ...args);
+`,
+    );
     const script = `
 const assert = require('node:assert/strict');
 const dns = require('node:dns');
@@ -36,7 +47,7 @@ const { request } = require('playwright');
   assert.deepEqual(await dns.promises.lookup('app-42.localhost', { all: true }), [{ address: '127.0.0.1', family: 4 }]);
   await new Promise((resolve, reject) => dns.lookup('app-42.localhost', (err, address, family) => { if (err) return reject(err); assert.equal(address, '127.0.0.1'); assert.equal(family, 4); resolve(); }));
   assert.equal((await dns.promises.lookup('192.0.2.1')).address, '192.0.2.1');
-  await assert.rejects(dns.promises.lookup('app-42.localhost.invalid'));
+  await assert.rejects(dns.promises.lookup('app-42.localhost.invalid'), { code: 'ENOTFOUND' });
   const api = await request.newContext();
   try {
     const response = await api.get(process.env.DYAD_TEST_BASE_URL);
@@ -50,7 +61,11 @@ const { request } = require('playwright');
       env: {
         ...process.env,
         DYAD_TEST_BASE_URL: `http://app-42.localhost:${port}`,
-        NODE_OPTIONS: previewTestNodeOptions(dir, "--no-warnings"),
+        NODE_OPTIONS: previewTestNodeOptions(
+          dir,
+          "--no-warnings --require " +
+            JSON.stringify(resolver.split(path.sep).join("/")),
+        ),
       },
     });
     expect(result.stderr).toBe("");

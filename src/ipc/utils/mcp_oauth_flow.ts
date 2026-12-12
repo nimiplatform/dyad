@@ -453,6 +453,7 @@ async function prepareAndRunOAuthFlow(
     connection: server.connection,
     callbackPort,
     scope,
+    serverUrl,
     preregisteredClientId: server.oauthClientId ?? undefined,
     preregisteredClientSecret: decryptedClientSecret,
     flowState: expectedState,

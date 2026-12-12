@@ -93,7 +93,7 @@ describe("default chat mode selector (integration)", () => {
     );
   });
 
-  it("shows Build for the implicit Google-only baseline", async () => {
+  it("keeps Basic Agent when a saved provider key is the only setting", async () => {
     writeSettings({
       enableDyadPro: false,
       providerSettings: {
@@ -108,18 +108,20 @@ describe("default chat mode selector (integration)", () => {
 
     const selector = await screen.findByTestId("chat-mode-selector");
     await waitFor(() =>
-      expect(selector.getAttribute("aria-label")).toBe("Chat mode: Build"),
+      expect(selector.getAttribute("aria-label")).toBe(
+        "Chat mode: Basic Agent",
+      ),
     );
   });
 
-  it("honors an explicit Agent default for Google-only users", async () => {
+  it("honors an explicit Build default even with a saved provider key", async () => {
     writeSettings({
       enableDyadPro: false,
       providerSettings: {
         google: { apiKey: { value: "google-key" } },
       },
       selectedChatMode: "local-agent",
-      defaultChatMode: "local-agent",
+      defaultChatMode: "build",
     });
 
     const chatId = await harness.createChat();
@@ -127,9 +129,7 @@ describe("default chat mode selector (integration)", () => {
 
     const selector = await screen.findByTestId("chat-mode-selector");
     await waitFor(() =>
-      expect(selector.getAttribute("aria-label")).toBe(
-        "Chat mode: Basic Agent",
-      ),
+      expect(selector.getAttribute("aria-label")).toBe("Chat mode: Build"),
     );
   });
 

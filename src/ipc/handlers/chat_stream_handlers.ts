@@ -5,7 +5,6 @@ import {
   type CancellationCause,
 } from "@/shared/cancellation_reason";
 import { chatCancellationReason } from "../services/chat_cancellation_cause";
-import { modelForChatBackend } from "@/shared/execution_backend";
 import { isZipAttachmentName } from "@/shared/zip_attachments";
 import { isDotenvFilePath } from "@/utils/dotenv_redaction";
 import { awaitTurnPreflight } from "../services/await_turn_preflight";
@@ -1209,10 +1208,7 @@ export function registerChatStreamHandlers() {
       let baseSettings = readSettings();
       let selectedModel = chat.modelSelection
         ? await normalizeModelSelection(chat.modelSelection)
-        : await resolveDefaultModelSelection({
-            ...baseSettings,
-            selectedModel: modelForChatBackend(chat, baseSettings),
-          });
+        : await resolveDefaultModelSelection(baseSettings);
       let { settings: storedSettings, mode: selectedChatMode } =
         await resolveChatModeForTurn({
           storedChatMode: chat.chatMode,
@@ -1338,10 +1334,7 @@ export function registerChatStreamHandlers() {
 
         try {
           for (const attachment of incomingAttachments) {
-            if (
-              chat.executionBackend === "claude-code" &&
-              isDotenvFilePath(attachment.name)
-            ) {
+            if (isDotenvFilePath(attachment.name)) {
               throw new DyadError(
                 "Environment files may contain credentials. Remove this attachment before sending.",
                 DyadErrorKind.Validation,
@@ -1787,8 +1780,6 @@ ${componentSnippet}
         const current = readSettings();
         return {
           enableDyadPro: current.enableDyadPro,
-          enableClaudeCodeSubscription: current.enableClaudeCodeSubscription,
-          proModelUsage: current.proModelUsage,
           providerSettings: current.providerSettings,
           selectedModel: current.selectedModel,
           selectedChatMode: current.selectedChatMode,
@@ -1808,10 +1799,7 @@ ${componentSnippet}
             (async () => {
               const model = snapshot.modelSelection
                 ? await normalizeModelSelection(snapshot.modelSelection)
-                : await resolveDefaultModelSelection({
-                    ...attemptSettings,
-                    selectedModel: modelForChatBackend(chat, attemptSettings),
-                  });
+                : await resolveDefaultModelSelection(attemptSettings);
               abortController.signal.throwIfAborted();
               // A missing selection must not consume a prompt or replace an exchange.
               const delivery = testResponse
@@ -1961,11 +1949,9 @@ ${componentSnippet}
       }
 
       if (acceptedTurn.authoritativeModel) {
-        const connection = selectedModel.connection;
-        selectedModel = {
-          ...(await normalizeModelSelection(acceptedTurn.authoritativeModel)),
-          connection,
-        };
+        selectedModel = await normalizeModelSelection(
+          acceptedTurn.authoritativeModel,
+        );
         storedSettings = { ...storedSettings, selectedModel };
       }
 

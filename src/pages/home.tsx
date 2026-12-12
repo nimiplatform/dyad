@@ -43,15 +43,15 @@ export default function HomePage() {
   const sendFirstPrompt = useFirstPromptSend();
   const navigate = useNavigate();
   const search = useSearch({ from: "/" });
-  const { settings, envVars } = useSettings();
+  const { settings } = useSettings();
   const hasDyadProApiKey = settings ? hasDyadProKey(settings) : false;
   const homeInitialChatMode = useMemo<ChatMode | undefined>(() => {
     if (!settings) {
       return undefined;
     }
 
-    return getHomeDefaultChatMode(settings, envVars);
-  }, [envVars, settings]);
+    return getHomeDefaultChatMode(settings);
+  }, [settings]);
 
   // Get the appId from search params
   const appId = search.appId ? Number(search.appId) : null;

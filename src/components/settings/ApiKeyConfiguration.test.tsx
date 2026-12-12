@@ -22,8 +22,6 @@ function renderApiKeyConfiguration({
           },
         } as any
       }
-      envVars={{}}
-      envVarName="GOOGLE_API_KEY"
       isSaving={isSaving}
       isTesting={isTesting}
       saveError={null}
@@ -33,7 +31,6 @@ function renderApiKeyConfiguration({
       onSaveKey={vi.fn()}
       onTestKey={vi.fn()}
       onDeleteKey={vi.fn()}
-      isDyad={false}
       updateSettings={vi.fn()}
     />,
   );

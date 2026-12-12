@@ -20,7 +20,7 @@ import {
 import { FREE_AGENT_QUOTA_LIMIT } from "@/lib/free_agent_quota_limit";
 
 export function DefaultChatModeSelector() {
-  const { settings, updateSettings, envVars } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { quotaStatus } = useFreeAgentQuota();
   const { t } = useTranslation("settings");
 
@@ -42,7 +42,7 @@ export function DefaultChatModeSelector() {
 
   const isProEnabled = isDyadProEnabled(settings);
   const isDyadFreeSelected = isFreeProModel(settings.selectedModel);
-  const effectiveDefault = getEffectiveDefaultChatMode(settings, envVars);
+  const effectiveDefault = getEffectiveDefaultChatMode(settings);
 
   const handleDefaultChatModeChange = (value: ChatMode) => {
     if (isFreeProBuildModeCombination(settings.selectedModel, value)) {

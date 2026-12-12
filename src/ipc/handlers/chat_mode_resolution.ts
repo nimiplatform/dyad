@@ -11,8 +11,6 @@ import {
 } from "@/lib/freeProModel";
 import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 import { readSettings } from "@/main/settings";
-import { PROVIDER_TO_ENV_VAR } from "@/ipc/shared/language_model_constants";
-import { getEnvVar } from "@/ipc/utils/read_env";
 
 export { normalizeStoredChatMode };
 
@@ -37,12 +35,10 @@ export async function resolveChatModeForTurn({
   const modeForTurn =
     requestedChatMode === undefined ? storedChatMode : requestedChatMode;
   const normalizedChatMode = normalizeStoredChatMode(modeForTurn);
-  const envVars = getChatModeEnvVars();
 
   const resolution = resolveChatMode({
     storedChatMode: modeForTurn,
     settings,
-    envVars,
   });
 
   return {
@@ -59,15 +55,4 @@ export async function getInitialChatModeForNewChat(
   initialChatMode?: ChatMode,
 ): Promise<ChatMode | null> {
   return initialChatMode ?? null;
-}
-
-function getChatModeEnvVars(): Record<string, string | undefined> {
-  const envVarNames = new Set([
-    ...Object.values(PROVIDER_TO_ENV_VAR),
-    "AZURE_RESOURCE_NAME",
-  ]);
-
-  return Object.fromEntries(
-    [...envVarNames].map((envVarName) => [envVarName, getEnvVar(envVarName)]),
-  );
 }

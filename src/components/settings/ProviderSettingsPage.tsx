@@ -78,7 +78,6 @@ function getApiKeyValidationDialogTitle(
 export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   const {
     settings,
-    envVars,
     loading: settingsLoading,
     error: settingsError,
     updateSettings,
@@ -128,7 +127,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
     : (providerData?.name ?? "Unknown Provider");
   const providerWebsiteUrl = providerData?.websiteUrl;
   const hasFreeTier = isDyad ? false : providerData?.hasFreeTier;
-  const envVarName = isDyad ? undefined : providerData?.envVarName;
 
   // Use provider ID (which is the 'provider' prop)
   const userApiKey = settings?.providerSettings?.[provider]?.apiKey?.value;
@@ -138,7 +136,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
     !!userApiKey &&
     !userApiKey.startsWith("Invalid Key") &&
     userApiKey !== "Not Set";
-  const hasEnvKey = !!(envVarName && envVars[envVarName]);
 
   const azureSettings = settings?.providerSettings?.azure as
     | AzureProviderSetting
@@ -149,9 +146,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   ).trim();
   const azureHasSavedSettings = Boolean(
     azureApiKeyFromSettings && azureResourceNameFromSettings,
-  );
-  const azureHasEnvConfiguration = Boolean(
-    envVars["AZURE_API_KEY"] && envVars["AZURE_RESOURCE_NAME"],
   );
 
   const vertexSettings = settings?.providerSettings?.vertex as
@@ -164,16 +158,14 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
   );
 
   const isAzureConfigured =
-    provider === "azure"
-      ? azureHasSavedSettings || azureHasEnvConfiguration
-      : false;
+    provider === "azure" ? azureHasSavedSettings : false;
 
   const isConfigured =
     provider === "azure"
       ? isAzureConfigured
       : provider === "vertex"
         ? isVertexConfigured
-        : isValidUserKey || hasEnvKey; // Configured if either is set
+        : isValidUserKey;
 
   const shouldValidateApiKey = VALIDATED_API_KEY_PROVIDERS.has(provider);
 
@@ -493,8 +485,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
               provider={provider}
               providerDisplayName={providerDisplayName}
               settings={settings}
-              envVars={envVars}
-              envVarName={envVarName}
               isSaving={isSaving}
               isTesting={isTesting}
               saveError={saveError}
@@ -507,7 +497,6 @@ export function ProviderSettingsPage({ provider }: ProviderSettingsPageProps) {
               onSaveKey={handleSaveKey}
               onTestKey={shouldValidateApiKey ? handleTestKey : undefined}
               onDeleteKey={handleDeleteKey}
-              isDyad={isDyad}
               updateSettings={updateSettings}
               highlightPasteButton={highlightPasteButton}
               onDismissPasteHighlight={() => setHighlightPasteButton(false)}

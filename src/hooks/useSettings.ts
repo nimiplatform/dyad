@@ -9,7 +9,6 @@ import {
 import { usePostHog } from "posthog-js/react";
 import { useAppVersion } from "./useAppVersion";
 import { queryKeys } from "@/lib/queryKeys";
-import { useSubscriptionAccount } from "./useSubscriptionAccount";
 
 const TELEMETRY_CONSENT_KEY = "dyadTelemetryConsent";
 const TELEMETRY_USER_ID_KEY = "dyadTelemetryUserId";
@@ -33,16 +32,10 @@ export function useSettings() {
   const posthog = usePostHog();
   const appVersion = useAppVersion();
   const queryClient = useQueryClient();
-  const subscriptionQuery = useSubscriptionAccount();
 
   const settingsQuery = useQuery({
     queryKey: queryKeys.settings.user,
     queryFn: () => ipc.settings.getUserSettings(),
-  });
-
-  const envVarsQuery = useQuery({
-    queryKey: queryKeys.settings.envVars,
-    queryFn: () => ipc.misc.getEnvVars(),
   });
 
   const {
@@ -80,8 +73,7 @@ export function useSettings() {
       !posthog ||
       isPlatformLoading ||
       isInitialLoadTelemetryContextLoading ||
-      !initialLoadTelemetryContext ||
-      subscriptionQuery.isPending
+      !initialLoadTelemetryContext
     ) {
       return;
     }
@@ -97,7 +89,7 @@ export function useSettings() {
       "app:initial-load",
       getInitialLoadTelemetryProperties({
         settings: settingsQuery.data,
-        codexSubscriptionEnabled: subscriptionQuery.data?.connected ?? null,
+        codexSubscriptionEnabled: null,
         appVersion,
         platform: platform ?? null,
         osVersion: initialLoadTelemetryContext.osVersion,
@@ -117,8 +109,6 @@ export function useSettings() {
     platform,
     platformError,
     initialLoadTelemetryContext,
-    subscriptionQuery.isPending,
-    subscriptionQuery.data?.connected,
   ]);
 
   const updateSettingsMutation = useMutation({
@@ -153,20 +143,11 @@ export function useSettings() {
     );
   }, [queryClient]);
 
-  const loading = settingsQuery.isLoading || envVarsQuery.isLoading;
-  const error = settingsQuery.error || envVarsQuery.error || null;
-
   return {
     settings: settingsQuery.data ?? null,
-    envVars: envVarsQuery.data ?? {},
-    loading,
-    /**
-     * Just the user settings, without the env-vars query `loading` also
-     * covers. A caller that only reads a settings flag should not be held
-     * up by an unrelated request.
-     */
+    loading: settingsQuery.isLoading,
     settingsLoading: settingsQuery.isLoading,
-    error,
+    error: settingsQuery.error,
     updateSettings,
     refreshSettings,
   };

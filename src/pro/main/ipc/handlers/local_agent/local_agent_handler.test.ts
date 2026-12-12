@@ -173,7 +173,7 @@ function createFakeStream(
         yield part;
       }
     })(),
-    response: Promise.resolve({ messages: [] as any[] }),
+    responseMessages: Promise.resolve([] as any[]),
     steps: Promise.resolve([] as any[]),
   };
 }
@@ -187,8 +187,8 @@ type FakeStreamResult = {
     void,
     unknown
   >;
-  response: Promise<{ messages: any[] }>;
-  steps?: Promise<any[]>;
+  responseMessages: Promise<any[]>;
+  steps: Promise<any[]>;
 };
 
 // ============================================================================
@@ -1420,7 +1420,7 @@ describe("handleLocalAgentStream", () => {
             preparedMessages = prepared?.messages ?? stepMessages;
             yield { type: "text-delta", text: "done" };
           })(),
-          response: Promise.resolve({ messages: [] }),
+          responseMessages: Promise.resolve([]),
           steps: Promise.resolve([]),
         });
 
@@ -1491,7 +1491,7 @@ describe("handleLocalAgentStream", () => {
             }
             yield { type: "text-delta", text: "Done" };
           })(),
-          response: Promise.resolve({ messages: [] }),
+          responseMessages: Promise.resolve([]),
           steps: Promise.resolve([{ toolCalls: [] }]),
         });
         await handleLocalAgentStream(
@@ -1550,7 +1550,7 @@ describe("handleLocalAgentStream", () => {
             output: returnedOutput,
           };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([{ toolCalls: [{ toolName: "srv__huge" }] }]),
       });
 
@@ -1606,7 +1606,7 @@ describe("handleLocalAgentStream", () => {
           }
           yield { type: "text-delta", text: "Done" };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([{ toolCalls: [] }]),
       });
 
@@ -1669,7 +1669,7 @@ describe("handleLocalAgentStream", () => {
             input: { payload: bigPayload },
           };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([{ toolCalls: [{ toolName: "srv__ingest" }] }]),
       });
 
@@ -2318,7 +2318,7 @@ describe("handleLocalAgentStream", () => {
           yield* [];
           await options.tools.warn_then_fail.execute();
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -2947,7 +2947,7 @@ describe("handleLocalAgentStream", () => {
             steps: [],
           });
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -3112,7 +3112,7 @@ describe("handleLocalAgentStream", () => {
                 };
                 throw new TypeError("terminated");
               })(),
-              response: Promise.resolve({ messages: [] }),
+              responseMessages: Promise.resolve([]),
               steps: Promise.resolve([]),
             };
           }
@@ -3147,10 +3147,10 @@ describe("handleLocalAgentStream", () => {
                 };
               }
             })(),
-            get response() {
+            get responseMessages() {
               return ending === "finalization error"
                 ? Promise.reject(new Error("non-retryable failure"))
-                : Promise.resolve({ messages: [] });
+                : Promise.resolve([]);
             },
             steps: Promise.resolve([]),
           };
@@ -3353,7 +3353,7 @@ describe("handleLocalAgentStream", () => {
                 outgoing.push(prepared?.messages ?? options.messages);
                 yield { type: "text-delta", text: "All done" };
               })(),
-              response: Promise.resolve({ messages: [] }),
+              responseMessages: Promise.resolve([]),
               steps: Promise.resolve([]),
             };
           }
@@ -3437,18 +3437,18 @@ describe("handleLocalAgentStream", () => {
               };
               if (resume === "stream retry") throw new TypeError("terminated");
             })(),
-            get response() {
+            get responseMessages() {
               return resume === "finalization retry"
                 ? Promise.reject(new TypeError("terminated"))
-                : Promise.resolve({ messages: finalMessages });
+                : Promise.resolve(finalMessages);
             },
             steps: Promise.resolve([
               { toolCalls: [{}], response: { messages: before } },
               {
                 toolCalls: [{}],
-                response: { messages: [...before, ...after] },
+                response: { messages: after },
               },
-              { toolCalls: [], response: { messages: finalMessages } },
+              { toolCalls: [], response: { messages: later } },
             ]),
           };
         };
@@ -3684,11 +3684,9 @@ describe("handleLocalAgentStream", () => {
               fullStream: (async function* () {
                 yield { type: "text-delta", text: "Finished" };
               })(),
-              response: Promise.resolve({
-                messages: [
-                  { role: "assistant", content: "after compacted pass" },
-                ],
-              }),
+              responseMessages: Promise.resolve([
+                { role: "assistant", content: "after compacted pass" },
+              ]),
               steps: Promise.resolve([]),
             };
           }
@@ -3710,9 +3708,7 @@ describe("handleLocalAgentStream", () => {
                 });
                 yield { type: "text-delta", text: "I started the work." };
               })(),
-              response: Promise.resolve({
-                messages: splitParallelToolHistory,
-              }),
+              responseMessages: Promise.resolve(splitParallelToolHistory),
               steps: Promise.resolve([
                 {
                   toolCalls: [{ toolName: "set_chat_summary" }],
@@ -3750,11 +3746,9 @@ describe("handleLocalAgentStream", () => {
               yield { type: "text-delta", text: "Finished the work." };
               throw new TypeError("terminated");
             })(),
-            response: Promise.resolve({
-              messages: [
-                { role: "assistant", content: "after compacted pass" },
-              ],
-            }),
+            responseMessages: Promise.resolve([
+              { role: "assistant", content: "after compacted pass" },
+            ]),
             steps: Promise.resolve([]),
           };
         };
@@ -3897,7 +3891,7 @@ describe("handleLocalAgentStream", () => {
               secondStepPreparedMessages = preparedSecondStep.messages;
               yield { type: "text-delta", text: "done" };
             })(),
-            response: Promise.resolve({ messages: [] }),
+            responseMessages: Promise.resolve([]),
             steps: Promise.resolve([]),
           };
         };
@@ -4045,7 +4039,7 @@ describe("handleLocalAgentStream", () => {
             preparedNextStep = true;
             yield { type: "text-delta", text: "done" };
           })(),
-          response: Promise.resolve({ messages: [] }),
+          responseMessages: Promise.resolve([]),
           steps: Promise.resolve([]),
         };
       };
@@ -4212,9 +4206,10 @@ describe("handleLocalAgentStream", () => {
 
             yield { type: "text-delta", text: "done" };
           })(),
-          response: Promise.resolve({
-            messages: [...preCompactionGenerated, ...postCompactionGenerated],
-          }),
+          responseMessages: Promise.resolve([
+            ...preCompactionGenerated,
+            ...postCompactionGenerated,
+          ]),
           steps: Promise.resolve([
             {
               response: {
@@ -4224,10 +4219,7 @@ describe("handleLocalAgentStream", () => {
             },
             {
               response: {
-                messages: [
-                  ...preCompactionGenerated,
-                  ...postCompactionGenerated,
-                ],
+                messages: postCompactionGenerated,
               },
               toolCalls: [], // Last step has no tool calls (ended with text)
             },
@@ -4390,7 +4382,7 @@ describe("handleLocalAgentStream", () => {
               yield { type: "text-delta", text: "Partial response. " };
               throw new TypeError("terminated");
             })(),
-            response: Promise.resolve({ messages: [] }),
+            responseMessages: Promise.resolve([]),
             steps: Promise.resolve([]),
           };
         }
@@ -4399,14 +4391,12 @@ describe("handleLocalAgentStream", () => {
           fullStream: (async function* () {
             yield { type: "text-delta", text: "Recovered output." };
           })(),
-          response: Promise.resolve({
-            messages: [
-              {
-                role: "assistant",
-                content: [{ type: "text", text: "Recovered output." }],
-              },
-            ],
-          }),
+          responseMessages: Promise.resolve([
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Recovered output." }],
+            },
+          ]),
           steps: Promise.resolve([{ toolCalls: [] }]),
         };
       };
@@ -4483,7 +4473,7 @@ describe("handleLocalAgentStream", () => {
               };
               throw new TypeError("terminated");
             })(),
-            response: Promise.resolve({ messages: [] }),
+            responseMessages: Promise.resolve([]),
             steps: Promise.resolve([]),
           };
         }
@@ -4492,14 +4482,12 @@ describe("handleLocalAgentStream", () => {
           fullStream: (async function* () {
             yield { type: "text-delta", text: "Resumed after replay." };
           })(),
-          response: Promise.resolve({
-            messages: [
-              {
-                role: "assistant",
-                content: [{ type: "text", text: "Resumed after replay." }],
-              },
-            ],
-          }),
+          responseMessages: Promise.resolve([
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Resumed after replay." }],
+            },
+          ]),
           steps: Promise.resolve([{ toolCalls: [] }]),
         };
       };
@@ -4576,7 +4564,7 @@ describe("handleLocalAgentStream", () => {
                 },
               };
             })(),
-            response: Promise.resolve({ messages: [] }),
+            responseMessages: Promise.resolve([]),
             steps: Promise.resolve([]),
           };
         }
@@ -4585,14 +4573,12 @@ describe("handleLocalAgentStream", () => {
           fullStream: (async function* () {
             yield { type: "text-delta", text: "Recovered after retry." };
           })(),
-          response: Promise.resolve({
-            messages: [
-              {
-                role: "assistant",
-                content: [{ type: "text", text: "Recovered after retry." }],
-              },
-            ],
-          }),
+          responseMessages: Promise.resolve([
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Recovered after retry." }],
+            },
+          ]),
           steps: Promise.resolve([{ toolCalls: [] }]),
         };
       };
@@ -4647,7 +4633,7 @@ describe("handleLocalAgentStream", () => {
           yield* [];
           throw circularStreamError;
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       };
 
@@ -4803,7 +4789,7 @@ describe("handleLocalAgentStream", () => {
             dynamic: true,
           };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -4866,7 +4852,7 @@ describe("handleLocalAgentStream", () => {
             input: validInput,
           };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -4947,7 +4933,7 @@ describe("handleLocalAgentStream", () => {
             text: "I could not inspect that citation.",
           };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -5045,7 +5031,7 @@ describe("handleLocalAgentStream", () => {
           );
           yield { type: "text-delta", text: "Continuing." };
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
         steps: Promise.resolve([]),
       });
 
@@ -5155,16 +5141,14 @@ describe("handleLocalAgentStream", () => {
               text: "I fixed the questionnaire call.",
             };
           })(),
-          response: Promise.resolve({
-            messages: [
-              {
-                role: "assistant",
-                content: [
-                  { type: "text", text: "I fixed the questionnaire call." },
-                ],
-              },
-            ],
-          }),
+          responseMessages: Promise.resolve([
+            {
+              role: "assistant",
+              content: [
+                { type: "text", text: "I fixed the questionnaire call." },
+              ],
+            },
+          ]),
           steps: Promise.resolve([{ toolCalls: [{}] }, { toolCalls: [] }]),
         };
       };
@@ -5292,14 +5276,12 @@ describe("handleLocalAgentStream", () => {
                 ],
               });
             })(),
-            response: Promise.resolve({
-              messages: [
-                {
-                  role: "assistant",
-                  content: [{ type: "text", text: "I started the work." }],
-                },
-              ],
-            }),
+            responseMessages: Promise.resolve([
+              {
+                role: "assistant",
+                content: [{ type: "text", text: "I started the work." }],
+              },
+            ]),
             steps: Promise.resolve([
               {
                 toolCalls: [{ toolName: "set_chat_summary" }],
@@ -5324,14 +5306,12 @@ describe("handleLocalAgentStream", () => {
             });
             yield { type: "text-delta", text: "Finished the work." };
           })(),
-          response: Promise.resolve({
-            messages: [
-              {
-                role: "assistant",
-                content: [{ type: "text", text: "Finished the work." }],
-              },
-            ],
-          }),
+          responseMessages: Promise.resolve([
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Finished the work." }],
+            },
+          ]),
           steps: Promise.resolve([{ toolCalls: [] }]),
         };
       };
@@ -5454,19 +5434,17 @@ describe("handleLocalAgentStream", () => {
                 text: "The checks still fail and the limit is used up.",
               };
             })(),
-            response: Promise.resolve({
-              messages: [
-                {
-                  role: "assistant",
-                  content: [
-                    {
-                      type: "text",
-                      text: "The checks still fail and the limit is used up.",
-                    },
-                  ],
-                },
-              ],
-            }),
+            responseMessages: Promise.resolve([
+              {
+                role: "assistant",
+                content: [
+                  {
+                    type: "text",
+                    text: "The checks still fail and the limit is used up.",
+                  },
+                ],
+              },
+            ]),
             steps: Promise.resolve([{ toolCalls: [] }]),
           };
         };
@@ -5718,7 +5696,8 @@ describe("handleLocalAgentStream", () => {
           yield { type: "text-delta", text: "Partial response" };
           throw new Error("provider stream failed");
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
+        steps: Promise.resolve([]),
       };
 
       await handleLocalAgentStream(
@@ -5754,7 +5733,8 @@ describe("handleLocalAgentStream", () => {
           yield { type: "text-delta", text: "Partial response" };
           abortController.abort(reason);
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
+        steps: Promise.resolve([]),
       };
 
       await handleLocalAgentStream(
@@ -5796,7 +5776,8 @@ describe("handleLocalAgentStream", () => {
           yield { type: "text-delta", text: "Second" };
           yieldCount++;
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
+        steps: Promise.resolve([]),
       };
 
       // Act
@@ -5840,7 +5821,8 @@ describe("handleLocalAgentStream", () => {
           // This will not be processed due to abort
           throw new DyadError("Simulated abort error", DyadErrorKind.Internal);
         })(),
-        response: Promise.resolve({ messages: [] }),
+        responseMessages: Promise.resolve([]),
+        steps: Promise.resolve([]),
       };
 
       // Act

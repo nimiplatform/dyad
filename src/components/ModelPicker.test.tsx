@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { mergeProps } from "@base-ui/react/merge-props";
 import {
   act,
   fireEvent,
@@ -65,7 +66,7 @@ const mocks = vi.hoisted(() => ({
   loadOllamaModels: vi.fn(),
   loadLMStudioModels: vi.fn(),
   dropdownOpenChange: null as null | ((open: boolean) => void),
-  preventBaseUIHandler: vi.fn(),
+  openEffortMenu: vi.fn(),
   selectedMode: "build",
   isTrial: false,
   renderSubContent: false,
@@ -597,20 +598,10 @@ vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => ({
       data-open-on-hover={openOnHover || undefined}
       data-hover-delay={delay}
       data-close-delay={closeDelay}
-      onMouseDown={(event) =>
-        onMouseDown?.(
-          Object.assign(event, {
-            preventBaseUIHandler: mocks.preventBaseUIHandler,
-          }),
-        )
-      }
-      onClick={(event) =>
-        onClick?.(
-          Object.assign(event, {
-            preventBaseUIHandler: mocks.preventBaseUIHandler,
-          }),
-        )
-      }
+      {...mergeProps<"button">(
+        { onMouseDown: mocks.openEffortMenu },
+        { onMouseDown, onClick },
+      )}
     >
       {children}
     </button>
@@ -648,7 +639,7 @@ describe("ModelPicker", () => {
     mocks.loadLMStudioModels.mockReset();
     mocks.loadLMStudioModels.mockResolvedValue(undefined);
     mocks.dropdownOpenChange = null;
-    mocks.preventBaseUIHandler.mockReset();
+    mocks.openEffortMenu.mockReset();
     mocks.selectedMode = "build";
     mocks.renderSubContent = false;
     mocks.catalogLoading = false;
@@ -1313,10 +1304,10 @@ describe("ModelPicker", () => {
 
     const gpt5Row = screen.getByText("GPT 5").closest("button")!;
     fireEvent.mouseDown(gpt5Row);
-    expect(mocks.preventBaseUIHandler).toHaveBeenCalledTimes(1);
+    expect(mocks.openEffortMenu).not.toHaveBeenCalled();
 
     fireEvent.mouseDown(gpt5Row.querySelector("[data-effort-chevron]")!);
-    expect(mocks.preventBaseUIHandler).toHaveBeenCalledTimes(1);
+    expect(mocks.openEffortMenu).toHaveBeenCalledTimes(1);
   });
 
   it("disables selection while an existing chat is still loading", () => {

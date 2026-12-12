@@ -17,7 +17,6 @@ describe("AzureConfiguration", () => {
     render(
       <AzureConfiguration
         settings={settings}
-        envVars={{}}
         updateSettings={updateSettings}
       />,
     );

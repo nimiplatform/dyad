@@ -589,7 +589,7 @@ describe("chat mode (integration)", () => {
     }
   });
 
-  it("lets main resolve an implicit Google-only first turn", async () => {
+  it("keeps the implicit Agent workflow when a stored provider is no longer the inference route", async () => {
     writeSettings({
       enableDyadPro: false,
       providerSettings: {
@@ -609,6 +609,6 @@ describe("chat mode (integration)", () => {
     const latchedChat = await harness.db.query.chats.findFirst({
       where: eq(chats.id, implicitChatId),
     });
-    expect(latchedChat?.chatMode).toBe("build");
+    expect(latchedChat?.chatMode).toBe("local-agent");
   }, 60_000);
 });

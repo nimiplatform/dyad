@@ -54,6 +54,7 @@ const StoredOAuthStateSchema = z
     clientInformation: z
       .object({
         client_id: z.string().min(1),
+        issuer: z.string().optional(),
         client_secret: z.string().optional(),
         client_id_issued_at: z.number().optional(),
         client_secret_expires_at: z.number().optional(),
@@ -249,6 +250,9 @@ export async function applyOAuthClientChange(
       ...state,
       clientInformation: {
         client_id: client.clientId,
+        issuer: state.clientInformation.issuer,
+        authorization_server: state.clientInformation.authorization_server,
+        token_endpoint: state.clientInformation.token_endpoint,
         ...(client.clientSecret ? { client_secret: client.clientSecret } : {}),
       },
     });
@@ -277,6 +281,8 @@ interface ProviderConfig {
   // support automatic registration. When set, the SDK skips its
   // `/register` call.
   preregisteredClientId?: string;
+  // The user authorizes this server. Discovery cannot nominate a different issuer for static credentials.
+  serverUrl?: string;
   // Pre-registered client_secret for confidential OAuth clients. Only
   // meaningful alongside `preregisteredClientId`.
   preregisteredClientSecret?: string;
@@ -298,6 +304,7 @@ export class DyadOAuthClientProvider implements OAuthClientProvider {
   private readonly callbackPort: number;
   private readonly scope: string | undefined;
   private readonly preregisteredClientId: string | undefined;
+  private readonly preregisteredIssuer: string | undefined;
   private readonly preregisteredClientSecret: string | undefined;
   private readonly flowState: string | undefined;
   private readonly allowInteractive: boolean;
@@ -323,6 +330,10 @@ export class DyadOAuthClientProvider implements OAuthClientProvider {
     this.callbackPort = config.callbackPort ?? DEFAULT_OAUTH_CALLBACK_PORT;
     this.scope = config.scope;
     this.preregisteredClientId = config.preregisteredClientId;
+    this.preregisteredIssuer =
+      config.preregisteredClientId && config.serverUrl
+        ? new URL(config.serverUrl).origin
+        : undefined;
     this.preregisteredClientSecret = config.preregisteredClientSecret;
     this.flowState = config.flowState;
     this.allowInteractive = config.allowInteractive ?? false;
@@ -407,6 +418,9 @@ export class DyadOAuthClientProvider implements OAuthClientProvider {
       if (this.preregisteredClientId) {
         const seeded: OAuthClientInformation = {
           client_id: this.preregisteredClientId,
+          ...(this.preregisteredIssuer
+            ? { issuer: this.preregisteredIssuer }
+            : {}),
           ...(this.preregisteredClientSecret
             ? { client_secret: this.preregisteredClientSecret }
             : {}),

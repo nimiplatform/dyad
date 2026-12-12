@@ -336,6 +336,29 @@ describe("OAuth integration: static client_id mode against fake server", () => {
     STATIC_SERVER_PORT,
   );
 
+  it("rejects an issuer change before opening the browser for a pre-registered account", async () => {
+    const connection = pluginConnection(8);
+    seedRow({ id: 8, url: base + "/mcp", oauthClientId: STATIC_ID });
+    const provider = new DyadOAuthClientProvider({
+      connection,
+      allowInteractive: true,
+    });
+    await provider.saveClientInformation({
+      client_id: STATIC_ID,
+      issuer: "https://another.example.org",
+    });
+    expect((await provider.clientInformation())?.issuer).toBe(
+      "https://another.example.org",
+    );
+    const result = await runOAuthFlow({
+      connection,
+      callbackPort: await getAvailableCallbackPort(),
+    });
+    expect(result.success).toBe(false);
+    expect(shell.openExternal).not.toHaveBeenCalled();
+    expect(rowIsConnected(8)).toBe(false);
+  });
+
   it("uses the pre-registered client_id (no /register hit) when DCR is disabled", async () => {
     const serverId = 1;
     seedRow({

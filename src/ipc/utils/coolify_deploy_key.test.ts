@@ -71,6 +71,18 @@ let home: string;
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "dyad-keytest-"));
+  if (process.platform === "win32") {
+    // Windows OpenSSH checks inherited permissions. Node's mode 0600 alone cannot isolate a fixture.
+    const account = os.userInfo().username;
+    execFileSync(
+      "icacls.exe",
+      [home, "/inheritance:r", "/grant:r", account + ":(OI)(CI)F"],
+      {
+        windowsHide: true,
+        stdio: "pipe",
+      },
+    );
+  }
   testHome.dir = home;
 });
 

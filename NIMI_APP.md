@@ -10,7 +10,7 @@ Build an app on your PC by describing it in a chat. Review the proposed design, 
 
 Theme drafts, conversation summaries, code exploration and tool reviews use the chat model. To draft a theme from screenshots, choose a model that accepts images. Use the same side button to select models for generating pictures, dictation and semantic code search.
 
-Manage your subscription under **Settings → Dyad Pro**. Updating a subscription leaves your chat model and draft unchanged. Semantic search sends the eligible project files to the configured embedding model. For web search, open Jev Search on your PC, configure its search service there, and grant Dyad access in Nimi Home. Search results return to the model selected in Dyad. Dyad Pro features retain their upstream subscription requirements. PDF input requires a Runtime and model that accept original PDF documents. A local text model can build an app without supporting PDF input.
+Manage your subscription under **Settings → Dyad Pro**. Renewing a subscription leaves your chat model and draft unchanged. Agent usage still counts toward your Dyad plan. Signing in to a separate coding CLI does not change where Dyad sends requests. Semantic search sends the eligible project files to the configured embedding model. For web search, open Jev Search on your PC, configure its search service there, and grant Dyad access in Nimi Home. Search results return to the model selected in Dyad. Dyad Pro features retain their upstream subscription requirements. PDF input requires a Runtime and model that accept original PDF documents. A local text model can build an app without supporting PDF input.
 
 ## Projects and data
 

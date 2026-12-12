@@ -1431,7 +1431,7 @@ export async function handleLocalAgentStream(
       let responseMessages: ModelMessage[] = [];
       let steps: Array<{
         toolCalls: Array<unknown>;
-        response?: { messages?: ModelMessage[] };
+        response: { messages: ModelMessage[] };
       }> = [];
       let terminatedRetryCount = 0;
       let needsContinuationInstruction = false;
@@ -2054,9 +2054,8 @@ export async function handleLocalAgentStream(
           }
 
           try {
-            const response = await streamResult.response;
-            steps = (await streamResult.steps) ?? [];
-            responseMessages = response.messages;
+            steps = await streamResult.steps;
+            responseMessages = await streamResult.responseMessages;
           } catch (err) {
             if (
               shouldRetryTransientStreamError({
@@ -2125,22 +2124,12 @@ export async function handleLocalAgentStream(
       totalStepsExecuted += steps.length;
 
       if (responseMessages.length > 0 || allInjectedMessages.length > 0) {
-        // For mid-turn compaction, slice off pre-compaction messages
+        // SDK 7 keeps each step's messages separate. The summary already covers all earlier steps.
         const responseTail =
           compactedMidTurn && postMidTurnCompactionStartStep !== null
-            ? (() => {
-                // stepNumber is 0-indexed (from AI SDK: stepNumber = steps.length).
-                // We want the step just before compaction to determine how many
-                // response messages to skip (they belong to pre-compaction context).
-                const prevStepMessages =
-                  steps[postMidTurnCompactionStartStep - 1]?.response?.messages;
-                if (!prevStepMessages) {
-                  logger.warn(
-                    `No step data found at index ${postMidTurnCompactionStartStep - 1} for mid-turn compaction slicing; persisting all messages`,
-                  );
-                }
-                return responseMessages.slice(prevStepMessages?.length ?? 0);
-              })()
+            ? steps
+                .slice(postMidTurnCompactionStartStep)
+                .flatMap((step) => step.response.messages)
             : responseMessages;
         const discardedMessageCount =
           responseMessages.length - responseTail.length;

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import { bindTestChat } from "@/testing/nimi_chat";
+import { invalidateNimiSession } from "@/main/nimi-session";
 import { eq } from "drizzle-orm";
 import { chats, messages } from "@/db/schema";
 import { writeSettings } from "@/main/settings";
@@ -17,6 +18,7 @@ const h = vi.hoisted(() => {
     credits: vi.fn(),
     model: vi.fn(),
     account: vi.fn(),
+    selection: vi.fn(),
   };
 });
 vi.mock("electron", async () => {
@@ -39,6 +41,7 @@ let harness: ChatFlowHarness;
 beforeAll(async () => {
   harness = await setupChatFlowHarness({
     electronMock: h,
+    provider: { id: "nimi" },
     selectedModel: { provider: "openai", name: "gpt-5" },
     chatMode: "local-agent",
     settings: {
@@ -65,48 +68,18 @@ beforeEach(async () => {
   h.credits
     .mockReset()
     .mockRejectedValue(new Error("Free users must not check Pro credits"));
-  h.model.mockReset().mockImplementation(
-    async () =>
-      new MockLanguageModelV3({
-        modelId: "gpt-5",
-        provider: "openai",
-        doStream: async () => ({
-          stream: simulateReadableStream({
-            chunks: [
-              { type: "stream-start", warnings: [] },
-              { type: "text-start", id: "answer" },
-              {
-                type: "text-delta",
-                id: "answer",
-                delta: "Subscription response.",
-              },
-              { type: "text-end", id: "answer" },
-              {
-                type: "finish",
-                finishReason: { unified: "stop", raw: "stop" },
-                usage: {
-                  inputTokens: {
-                    total: 1,
-                    noCache: 1,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                  },
-                  outputTokens: { total: 1, text: 1, reasoning: 0 },
-                },
-              },
-            ],
-          }),
-        }),
-      }),
-  );
+  h.model.mockClear();
+  h.selection.mockReset();
+  bindTestChat(h.model, h.selection);
   await harness.db.delete(messages);
 });
 afterAll(async () => {
+  invalidateNimiSession();
   await harness?.dispose();
 });
 
 it.each(["build", "ask", "plan", "local-agent"] as const)(
-  "uses the stored %s mode for Pro subscription billing rather than the default",
+  "keeps the stored %s mode for Pro without using a separate subscription for inference",
   async (chatMode) => {
     writeSettings({
       enableDyadPro: true,
@@ -120,17 +93,19 @@ it.each(["build", "ask", "plan", "local-agent"] as const)(
     const result = await harness.streamChat(
       "Say hello without changing files.",
     );
-    if (chatMode === "local-agent") {
-      expect(result.eventsFor("chat:response:error")).not.toHaveLength(0);
-      expect(h.credits).toHaveBeenCalled();
-      expect(h.model).not.toHaveBeenCalled();
-    } else {
-      expect(result.eventsFor("chat:response:error")).toHaveLength(0);
-      expect(h.credits).not.toHaveBeenCalled();
-      expect(h.account).toHaveBeenCalled();
-      expect(h.model).toHaveBeenCalled();
-      expect(h.model.mock.calls.every((call) => call[1] === null)).toBe(true);
-    }
+    expect(result.eventsFor("chat:response:error")).toHaveLength(0);
+    expect(h.account).not.toHaveBeenCalled();
+    expect(h.credits).not.toHaveBeenCalled();
+    expect(h.model).toHaveBeenCalled();
+    const storedChat = await harness.db.query.chats.findFirst({
+      where: eq(chats.id, harness.chatId),
+    });
+    expect(storedChat?.chatMode).toBe(chatMode);
+    const stored = await harness.db.select().from(messages);
+    expect(
+      stored.find((message) => message.role === "user")
+        ?.usingFreeAgentModeQuota,
+    ).toBeFalsy();
   },
   30_000,
 );
@@ -147,27 +122,26 @@ it.each(["build", "local-agent"] as const)(
       .update(chats)
       .set({ chatMode: null })
       .where(eq(chats.id, harness.chatId));
-    h.account.mockImplementationOnce(async () => {
-      writeSettings({ defaultChatMode });
-      return { connected: true, models: ["gpt-5"] };
-    });
+    h.selection.mockImplementationOnce(() =>
+      writeSettings({ defaultChatMode }),
+    );
     const result = await harness.streamChat(
       "Say hello without changing files.",
     );
-    expect(h.account.mock.calls.length).toBeGreaterThanOrEqual(2);
-    if (defaultChatMode === "build") {
-      expect(result.eventsFor("chat:response:error")).toHaveLength(0);
-      expect(h.model).toHaveBeenCalled();
-      expect(h.model.mock.calls.every((call) => call[1] === null)).toBe(true);
-    } else {
-      expect(result.eventsFor("chat:response:error")).not.toHaveLength(0);
-      expect(h.model).not.toHaveBeenCalled();
-    }
+    expect(h.selection.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(result.eventsFor("chat:response:error")).toHaveLength(0);
+    expect(h.account).not.toHaveBeenCalled();
+    expect(h.credits).not.toHaveBeenCalled();
+    expect(h.model).toHaveBeenCalled();
+    const chat = await harness.db.query.chats.findFirst({
+      where: eq(chats.id, harness.chatId),
+    });
+    expect(chat?.chatMode).toBe(defaultChatMode);
   },
   30_000,
 );
 
-it("accepts a free subscription turn and records Basic Agent quota usage", async () => {
+it("records Basic Agent quota once without charging a separate subscription", async () => {
   const result = await harness.streamChat("Say hello without changing files.");
   expect(result.eventsFor("chat:response:error")).toHaveLength(0);
   expect(h.model).toHaveBeenCalled();
@@ -179,13 +153,12 @@ it("accepts a free subscription turn and records Basic Agent quota usage", async
   expect(
     stored.some(
       (message) =>
-        message.role === "assistant" &&
-        message.inferenceSource === "subscription",
+        message.role === "assistant" && message.inferenceSource === "nimi",
     ),
   ).toBe(true);
 }, 30_000);
 
-it("blocks exhausted Basic Agent quota before subscription inference and preserves Agent mode", async () => {
+it("blocks exhausted Basic Agent quota before Runtime inference and preserves Agent mode", async () => {
   vi.stubEnv("DYAD_SIMULATE_FREE_AGENT_QUOTA_EXCEEDED", "true");
   try {
     const result = await harness.streamChat("This turn must not run.");

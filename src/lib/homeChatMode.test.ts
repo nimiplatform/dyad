@@ -13,7 +13,7 @@ describe("getHomeDefaultChatMode", () => {
       selectedTemplateId: "react",
     } as UserSettings;
 
-    expect(getHomeDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getHomeDefaultChatMode(settings)).toBe("local-agent");
   });
 
   it("preserves a Basic Agent default for free users", () => {
@@ -27,6 +27,6 @@ describe("getHomeDefaultChatMode", () => {
       selectedTemplateId: "react",
     } as UserSettings;
 
-    expect(getHomeDefaultChatMode(settings, {})).toBe("local-agent");
+    expect(getHomeDefaultChatMode(settings)).toBe("local-agent");
   });
 });

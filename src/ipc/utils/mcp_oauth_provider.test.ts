@@ -319,10 +319,16 @@ describe("DyadOAuthClientProvider", () => {
   it("seeds clientInformation from preregisteredClientId on first read", async () => {
     const p = new DyadOAuthClientProvider({
       connection: pluginConnection(9),
+      serverUrl: "https://mcp.example.org:9443/tools",
       preregisteredClientId: "client-xyz",
     });
     const first = await p.clientInformation();
     expect(first?.client_id).toBe("client-xyz");
+    expect(first?.issuer).toBe("https://mcp.example.org:9443");
+    const reopened = new DyadOAuthClientProvider({
+      connection: pluginConnection(9),
+    });
+    expect((await reopened.clientInformation())?.issuer).toBe(first?.issuer);
     // Seeded value is persisted so subsequent reads come from storage,
     // not from re-seeding (which would mask a saveClientInformation
     // call later overwriting it).
