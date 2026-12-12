@@ -183,7 +183,7 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
@@ -193,8 +193,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
           pg_dump --version
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -220,13 +220,13 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -256,13 +256,13 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -314,13 +314,13 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -352,13 +352,13 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -387,13 +387,13 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -466,20 +466,20 @@ jobs:
       - name: Initialize environment
         uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install node modules
-        run: bash scripts/npm-ci-retry.sh
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Setup pnpm
         uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
         with:
-          version: 10.33.2
+          version: 10.34.9
       - name: Clone nextjs-template
         run: git clone --depth 1 https://github.com/dyad-sh/nextjs-template.git nextjs-template
       - name: Get pnpm store directory
@@ -560,11 +560,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref || '' }}
       - uses: actions/setup-node@v5
         with:
-          node-version: v24.13.1
+          node-version: v24.24.0
       - name: Install npm 11.8.0
         run: npm install -g npm@11.8.0
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund --progress=false
+      - name: Install workspace dependencies
+        run: corepack pnpm install --frozen-lockfile
         env:
           # Required for @vscode/ripgrep to download binaries without hitting GitHub API rate limits
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
