@@ -1,9 +1,19 @@
+import { createNimiError } from "@nimiplatform/sdk";
+import {
+  ScenarioJobStatus,
+  ScenarioJobSubmissionOutcome,
+} from "@nimiplatform/sdk/runtime/wire-types";
+import { APICallError, type LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import { MockLanguageModelV4, simulateReadableStream } from "ai/test";
+import { generateImageTool } from "./tools/generate_image";
 import { SubscriptionBillingError } from "@/shared/subscription_billing_error";
 import { CancellationReason } from "@/shared/cancellation_reason";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { IpcMainInvokeEvent, WebContents } from "electron";
 import {
   InvalidToolInputError,
+  hasToolCall,
+  stepCountIs,
   streamText,
   jsonSchema,
   type ModelMessage,
@@ -55,6 +65,18 @@ function createFakeEvent() {
     event: { sender: webContents.sender } as IpcMainInvokeEvent,
     ...webContents,
   };
+}
+
+function resubmittableInterruption() {
+  return createNimiError({
+    message: "Runtime restarted before executing the request.",
+    reasonCode: "AI_EXECUTION_INTERRUPTED",
+    retryable: true,
+    interruption: {
+      cause: "runtime-restart",
+      resubmitDisposition: "caller-may-resubmit",
+    },
+  });
 }
 
 /**
@@ -348,6 +370,21 @@ vi.mock("@/ipc/utils/mcp_manager", () => ({
     })),
     listToolsWithin: vi.fn(async () => mockMcpToolSet),
   },
+}));
+
+const imageMocks = vi.hoisted(() => ({
+  capture: vi.fn(),
+  requirePro: vi.fn(),
+  observe: vi.fn(),
+}));
+vi.mock("@/main/nimi-session", () => ({
+  captureNimiSession: imageMocks.capture,
+}));
+vi.mock("@/ipc/services/user_budget_service", () => ({
+  requireDyadProAccount: imageMocks.requirePro,
+}));
+vi.mock("@nimiplatform/kit/features/generation/runtime", () => ({
+  observeRuntimeImageGenerate: imageMocks.observe,
 }));
 
 const mockRequireMcpToolConsent = vi.hoisted(() => vi.fn());
@@ -3110,7 +3147,7 @@ describe("handleLocalAgentStream", () => {
                   type: "text-delta",
                   text: "Already displayed before retry",
                 };
-                throw new TypeError("terminated");
+                throw resubmittableInterruption();
               })(),
               responseMessages: Promise.resolve([]),
               steps: Promise.resolve([]),
@@ -3165,8 +3202,9 @@ describe("handleLocalAgentStream", () => {
             dyadRequestId,
           },
         );
-        if (ending === "stream error") await expect(run).resolves.toBe(false);
-        else await run;
+        if (ending === "stream error" || ending === "finalization error") {
+          await expect(run).resolves.toBe(false);
+        } else await run;
         expect(attempts).toBe(2);
         expect(preparedSteps).toHaveLength(2);
         for (const messages of preparedSteps) {
@@ -3435,11 +3473,11 @@ describe("handleLocalAgentStream", () => {
                 toolName: "read_file",
                 output: "retained result",
               };
-              if (resume === "stream retry") throw new TypeError("terminated");
+              if (resume === "stream retry") throw resubmittableInterruption();
             })(),
             get responseMessages() {
               return resume === "finalization retry"
-                ? Promise.reject(new TypeError("terminated"))
+                ? Promise.reject(resubmittableInterruption())
                 : Promise.resolve(finalMessages);
             },
             steps: Promise.resolve([
@@ -3744,7 +3782,7 @@ describe("handleLocalAgentStream", () => {
               })) ?? { messages: stepMessages };
               preparedAfterCompaction = prepared.messages;
               yield { type: "text-delta", text: "Finished the work." };
-              throw new TypeError("terminated");
+              throw resubmittableInterruption();
             })(),
             responseMessages: Promise.resolve([
               { role: "assistant", content: "after compacted pass" },
@@ -4364,227 +4402,311 @@ describe("handleLocalAgentStream", () => {
       expect(lastContentUpdate.data.content).toContain("world!");
     });
 
-    it("should retry and resume when a stream terminates transiently", async () => {
-      // Arrange
-      const { event, getMessagesByChannel } = createFakeEvent();
-      mockSettings = buildTestSettings({ enableDyadPro: true });
-      mockChatData = buildTestChat();
-
-      const streamMessagesByAttempt: any[][] = [];
-      let attemptCount = 0;
-      mockStreamTextImpl = (options) => {
-        attemptCount += 1;
-        streamMessagesByAttempt.push(options.messages ?? []);
-
-        if (attemptCount === 1) {
-          return {
-            fullStream: (async function* () {
-              yield { type: "text-delta", text: "Partial response. " };
-              throw new TypeError("terminated");
-            })(),
-            responseMessages: Promise.resolve([]),
-            steps: Promise.resolve([]),
-          };
-        }
-
-        return {
+    it.each([
+      ["iteration", new TypeError("terminated")],
+      ["callback", new Error("ECONNRESET")],
+      ["finalization", { statusCode: 504, message: "Gateway timeout" }],
+      [
+        "callback",
+        createNimiError({
+          message: "Service unavailable. Confirm the outcome and charges.",
+          reasonCode: "AI_PROVIDER_UNAVAILABLE",
+          interruption: {
+            cause: "unspecified",
+            resubmitDisposition: "outcome-uncertain",
+          },
+        }),
+      ],
+      [
+        "iteration",
+        createNimiError({
+          message: "Service unavailable",
+          reasonCode: "AI_PROVIDER_UNAVAILABLE",
+          retryable: true,
+        }),
+      ],
+    ] as const)(
+      "stops after %s fails (%s) and keeps completed tool pairs for the next turn",
+      async (phase, error) => {
+        const { event, getMessagesByChannel } = createFakeEvent();
+        mockSettings = buildTestSettings({ enableDyadPro: true });
+        mockChatData = buildTestChat();
+        const call = {
+          type: "tool-call",
+          toolCallId: "call_1",
+          toolName: "write_file",
+          input: { path: "new.ts", content: "saved" },
+        };
+        mockStreamTextImpl = (options) => ({
           fullStream: (async function* () {
-            yield { type: "text-delta", text: "Recovered output." };
+            yield { type: "text-delta", text: "Working with tools." };
+            yield call;
+            yield {
+              type: "tool-result",
+              toolCallId: call.toolCallId,
+              toolName: call.toolName,
+              output: "Wrote new.ts",
+            };
+            yield { ...call, toolCallId: "unfinished" };
+            if (phase === "iteration") throw error;
+            if (phase === "callback") options.onError({ error });
           })(),
-          responseMessages: Promise.resolve([
+          get responseMessages() {
+            return phase === "finalization"
+              ? Promise.reject(error)
+              : Promise.resolve([]);
+          },
+          steps: Promise.resolve([]),
+        });
+
+        const success = await handleLocalAgentStream(
+          event,
+          { chatId: 1, prompt: "test" },
+          new AbortController(),
+          {
+            placeholderMessageId: 10,
+            systemPrompt: "You are helpful",
+            dyadRequestId,
+          },
+        );
+
+        expect(streamText).toHaveBeenCalledOnce();
+        expect(success).toBe(false);
+        expect(getMessagesByChannel("chat:response:end")).toHaveLength(0);
+        expect(getMessagesByChannel("chat:response:error")).toEqual([
+          expect.objectContaining({
+            args: [
+              expect.objectContaining({
+                error: expect.stringContaining(error.message),
+              }),
+            ],
+          }),
+        ]);
+        const saved = dbOperations.updates
+          .filter((u) => u.data.aiMessagesJson)
+          .at(-1);
+        expect(saved?.data.aiMessagesJson).toMatchObject({
+          messages: [
             {
               role: "assistant",
-              content: [{ type: "text", text: "Recovered output." }],
+              content: [{ type: "text", text: "Working with tools." }, call],
             },
-          ]),
-          steps: Promise.resolve([{ toolCalls: [] }]),
-        };
-      };
-
-      // Act
-      await handleLocalAgentStream(
-        event,
-        { chatId: 1, prompt: "test" },
-        new AbortController(),
-        {
-          placeholderMessageId: 10,
-          systemPrompt: "You are helpful",
-          dyadRequestId,
-        },
-      );
-
-      // Assert
-      expect(attemptCount).toBe(2);
-      expect(getMessagesByChannel("chat:response:error")).toHaveLength(0);
-
-      const contentUpdates = dbOperations.updates.filter(
-        (u) => u.data.content !== undefined,
-      );
-      const finalContent = contentUpdates[contentUpdates.length - 1].data
-        .content as string;
-      expect(finalContent).toContain("Partial response.");
-      expect(finalContent).toContain("Recovered output.");
-
-      const continuationInstructionFound = (
-        streamMessagesByAttempt[1] ?? []
-      ).some(
-        (message: any) =>
-          message.role === "user" &&
-          Array.isArray(message.content) &&
-          message.content.some(
-            (part: any) =>
-              part.type === "text" &&
-              typeof part.text === "string" &&
-              part.text.includes(
-                "previous response stream was interrupted by a transient network error",
-              ),
-          ),
-      );
-      expect(continuationInstructionFound).toBe(true);
-    });
-
-    it("should replay emitted tool events before retrying a terminated stream", async () => {
-      // Arrange
-      const { event, getMessagesByChannel } = createFakeEvent();
-      mockSettings = buildTestSettings({ enableDyadPro: true });
-      mockChatData = buildTestChat();
-
-      const streamMessagesByAttempt: any[][] = [];
-      let attemptCount = 0;
-      mockStreamTextImpl = (options) => {
-        attemptCount += 1;
-        streamMessagesByAttempt.push(options.messages ?? []);
-
-        if (attemptCount === 1) {
-          return {
-            fullStream: (async function* () {
-              yield { type: "text-delta", text: "Working with tools. " };
-              yield {
-                type: "tool-call",
-                toolCallId: "call_replay_1",
-                toolName: "read_file",
-                input: { path: "README.md" },
-              };
-              yield {
-                type: "tool-result",
-                toolCallId: "call_replay_1",
-                toolName: "read_file",
-                output: "README content",
-              };
-              throw new TypeError("terminated");
-            })(),
-            responseMessages: Promise.resolve([]),
-            steps: Promise.resolve([]),
-          };
-        }
-
-        return {
-          fullStream: (async function* () {
-            yield { type: "text-delta", text: "Resumed after replay." };
-          })(),
-          responseMessages: Promise.resolve([
             {
-              role: "assistant",
-              content: [{ type: "text", text: "Resumed after replay." }],
-            },
-          ]),
-          steps: Promise.resolve([{ toolCalls: [] }]),
-        };
-      };
-
-      // Act
-      await handleLocalAgentStream(
-        event,
-        { chatId: 1, prompt: "test" },
-        new AbortController(),
-        {
-          placeholderMessageId: 10,
-          systemPrompt: "You are helpful",
-          dyadRequestId,
-        },
-      );
-
-      // Assert
-      expect(attemptCount).toBe(2);
-      expect(getMessagesByChannel("chat:response:error")).toHaveLength(0);
-
-      const secondAttemptMessages = streamMessagesByAttempt[1] ?? [];
-      const hasReplayedToolCall = secondAttemptMessages.some(
-        (message: any) =>
-          message.role === "assistant" &&
-          Array.isArray(message.content) &&
-          message.content.some(
-            (part: any) =>
-              part.type === "tool-call" &&
-              part.toolCallId === "call_replay_1" &&
-              part.toolName === "read_file",
-          ),
-      );
-      const hasReplayedToolResult = secondAttemptMessages.some(
-        (message: any) =>
-          message.role === "tool" &&
-          Array.isArray(message.content) &&
-          message.content.some(
-            (part: any) =>
-              part.type === "tool-result" &&
-              part.toolCallId === "call_replay_1" &&
-              part.toolName === "read_file" &&
-              part.output?.type === "text" &&
-              part.output?.value === "README content",
-          ),
-      );
-
-      expect(hasReplayedToolCall).toBe(true);
-      expect(hasReplayedToolResult).toBe(true);
-    });
-
-    it("should retry and resume when the provider emits a retryable server error", async () => {
-      // Arrange
-      const { event, getMessagesByChannel } = createFakeEvent();
-      mockSettings = buildTestSettings({ enableDyadPro: true });
-      mockChatData = buildTestChat();
-
-      const streamMessagesByAttempt: any[][] = [];
-      let attemptCount = 0;
-      mockStreamTextImpl = (options) => {
-        attemptCount += 1;
-        streamMessagesByAttempt.push(options.messages ?? []);
-
-        if (attemptCount === 1) {
-          return {
-            fullStream: (async function* () {
-              yield* [];
-              throw {
-                type: "error",
-                sequence_number: 0,
-                error: {
-                  type: "server_error",
-                  code: "server_error",
-                  message: "The server had an error processing your request.",
+              role: "tool",
+              content: [
+                {
+                  type: "tool-result",
+                  toolCallId: call.toolCallId,
+                  toolName: call.toolName,
+                  output: { type: "text", value: "Wrote new.ts" },
                 },
-              };
-            })(),
-            responseMessages: Promise.resolve([]),
-            steps: Promise.resolve([]),
-          };
-        }
+              ],
+            },
+          ],
+        });
+      },
+    );
 
-        return {
-          fullStream: (async function* () {
-            yield { type: "text-delta", text: "Recovered after retry." };
-          })(),
-          responseMessages: Promise.resolve([
+    it.each([
+      "submit",
+      "observe",
+      "read",
+      "queued",
+      "rejected",
+      "preflight",
+    ] as const)(
+      "handles an image tool failure at %s before the SDK can repeat the job",
+      async (phase) => {
+        const { event, getMessagesByChannel } = createFakeEvent();
+        mockSettings = buildTestSettings({ enableDyadPro: true });
+        mockChatData = buildTestChat();
+        const submit = vi
+          .fn()
+          .mockResolvedValue({ job: { jobId: "image-job" } });
+        const read = vi.fn().mockRejectedValue(new Error("Image read failed"));
+        if (phase === "submit")
+          submit.mockRejectedValue(new Error("ECONNRESET"));
+        imageMocks.capture.mockReturnValue({
+          signal: new AbortController().signal,
+          services: {
+            ai: {
+              scenarioJobs: { submit },
+              artifacts: { read },
+            },
+          },
+        });
+        imageMocks.observe.mockResolvedValue(
+          phase === "observe"
+            ? { ok: false, error: new Error("Job observation failed") }
+            : { ok: true, output: { artifacts: [{ artifactId: "image" }] } },
+        );
+        if (phase === "queued" || phase === "rejected") {
+          imageMocks.observe.mockImplementationOnce(({ onObservation }) => {
+            onObservation({
+              job:
+                phase === "queued"
+                  ? {
+                      status: ScenarioJobStatus.QUEUED,
+                      submissionOutcome:
+                        ScenarioJobSubmissionOutcome.NOT_DISPATCHED,
+                    }
+                  : {
+                      status: ScenarioJobStatus.FAILED,
+                      submissionOutcome: ScenarioJobSubmissionOutcome.REJECTED,
+                    },
+            });
+            return { ok: false, error: new Error("Image unavailable") };
+          });
+        }
+        if (phase === "preflight") {
+          imageMocks.requirePro.mockRejectedValueOnce(
+            new Error("Pro account required"),
+          );
+        }
+        vi.mocked(buildAgentToolSet).mockImplementationOnce((ctx) => ({
+          generate_image: {
+            inputSchema: generateImageTool.inputSchema,
+            execute: (args: { prompt: string }) =>
+              generateImageTool.execute(args, ctx),
+          },
+        }));
+        const sdk = await vi.importActual<typeof import("ai")>("ai");
+        vi.mocked(stepCountIs).mockImplementationOnce(sdk.stepCountIs);
+        vi.mocked(hasToolCall).mockImplementationOnce(sdk.hasToolCall);
+        // A second SDK step requests the same image again if the turn continues.
+        const rejected = phase === "preflight" || phase === "rejected";
+        let requests = 0;
+        const model = new MockLanguageModelV4({
+          doStream: async () => {
+            requests++;
+            const callImage = requests === 1 || (!rejected && requests === 2);
+            const chunks: LanguageModelV4StreamPart[] = [
+              { type: "stream-start", warnings: [] },
+            ];
+            if (callImage) {
+              chunks.push({
+                type: "tool-call",
+                toolCallId: "image-" + requests,
+                toolName: "generate_image",
+                input: JSON.stringify({ prompt: "a teacup" }),
+              });
+            } else {
+              chunks.push(
+                { type: "text-start", id: "reply" },
+                {
+                  type: "text-delta",
+                  id: "reply",
+                  delta: "No image available.",
+                },
+                { type: "text-end", id: "reply" },
+              );
+            }
+            chunks.push({
+              type: "finish",
+              finishReason: {
+                unified: callImage ? "tool-calls" : "stop",
+                raw: undefined,
+              },
+              usage: {
+                inputTokens: {
+                  total: 1,
+                  noCache: 1,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                },
+                outputTokens: { total: 1, text: 1, reasoning: 0 },
+              },
+            });
+            return { stream: simulateReadableStream({ chunks }) };
+          },
+        });
+        vi.mocked(streamText).mockImplementationOnce((options) =>
+          sdk.streamText({ ...options, model }),
+        );
+        const success = await handleLocalAgentStream(
+          event,
+          { chatId: 1, prompt: "Generate a teacup" },
+          new AbortController(),
+          {
+            placeholderMessageId: 10,
+            systemPrompt: "You are helpful",
+            dyadRequestId,
+          },
+        );
+        if (rejected) {
+          expect(submit).toHaveBeenCalledTimes(phase === "preflight" ? 0 : 1);
+          expect(requests).toBe(2);
+          expect(success).toBe(true);
+          return;
+        }
+        expect(submit).toHaveBeenCalledOnce();
+        expect(requests).toBe(1);
+        expect(success).toBe(false);
+        expect(getMessagesByChannel("chat:response:end")).toHaveLength(0);
+        expect(getMessagesByChannel("chat:response:error")).toEqual([
+          expect.objectContaining({
+            args: [
+              expect.objectContaining({
+                error: expect.stringContaining("charges"),
+              }),
+            ],
+          }),
+        ]);
+        const saved = dbOperations.updates
+          .filter((u) => u.data.aiMessagesJson)
+          .at(-1);
+        expect(saved?.data.aiMessagesJson).toMatchObject({
+          messages: [
             {
               role: "assistant",
-              content: [{ type: "text", text: "Recovered after retry." }],
+              content: [{ type: "tool-call", toolCallId: "image-1" }],
             },
-          ]),
-          steps: Promise.resolve([{ toolCalls: [] }]),
-        };
-      };
+            {
+              role: "tool",
+              content: [
+                {
+                  type: "tool-result",
+                  toolCallId: "image-1",
+                  output: { type: "error-text" },
+                },
+              ],
+            },
+          ],
+        });
+      },
+    );
 
-      // Act
-      await handleLocalAgentStream(
+    it("does not let the AI SDK replay a gateway timeout before the first chunk", async () => {
+      const { event, getMessagesByChannel } = createFakeEvent();
+      mockSettings = buildTestSettings({ enableDyadPro: true });
+      mockChatData = buildTestChat();
+      const sdk = await vi.importActual<typeof import("ai")>("ai");
+      const doStream = vi.fn(async (): Promise<never> => {
+        throw new APICallError({
+          url: "https://example.invalid",
+          message: "Gateway timeout",
+          statusCode: 504,
+          requestBodyValues: {},
+          responseHeaders: { "retry-after-ms": "0" },
+        });
+      });
+      vi.mocked(streamText).mockImplementationOnce((options) =>
+        sdk.streamText({
+          ...options,
+          model: {
+            specificationVersion: "v4",
+            provider: "test",
+            modelId: "test",
+            supportedUrls: {},
+            doStream,
+            doGenerate: async () => {
+              throw new Error("Unexpected non-streaming request");
+            },
+          },
+        }),
+      );
+
+      const success = await handleLocalAgentStream(
         event,
         { chatId: 1, prompt: "test" },
         new AbortController(),
@@ -4594,27 +4716,80 @@ describe("handleLocalAgentStream", () => {
           dyadRequestId,
         },
       );
+      expect(doStream).toHaveBeenCalledOnce();
+      expect(streamText).toHaveBeenCalledOnce();
+      expect(success).toBe(false);
+      expect(getMessagesByChannel("chat:response:error")).toHaveLength(1);
+    });
 
-      // Assert
-      expect(attemptCount).toBe(2);
-      expect(getMessagesByChannel("chat:response:error")).toHaveLength(0);
+    it.each([
+      createNimiError({
+        message: "Request rejected before generation.",
+        reasonCode: "AI_PROVIDER_UNAVAILABLE",
+        retryable: true,
+        actionHint: "resubmit_request",
+      }),
+      createNimiError({
+        message: "Rate limit exceeded.",
+        reasonCode: "AI_PROVIDER_RATE_LIMITED",
+        retryable: true,
+      }),
+    ])(
+      "resubmits an explicitly rejected request without fabricating prior output (%s)",
+      async (error) => {
+        const { event } = createFakeEvent();
+        mockSettings = buildTestSettings({ enableDyadPro: true });
+        mockChatData = buildTestChat();
+        mockStreamTextImpl = () =>
+          createFakeStream([{ type: "text-delta", text: "Done" }]);
+        vi.mocked(streamText).mockReturnValueOnce(
+          createFakeStream([{ type: "error", error }]) as unknown as ReturnType<
+            typeof streamText
+          >,
+        );
+        const success = await handleLocalAgentStream(
+          event,
+          { chatId: 1, prompt: "test" },
+          new AbortController(),
+          {
+            placeholderMessageId: 10,
+            systemPrompt: "You are helpful",
+            dyadRequestId,
+          },
+        );
+        expect(streamText).toHaveBeenCalledTimes(2);
+        const [first, second] = vi.mocked(streamText).mock.calls;
+        expect(second[0].messages).toEqual(first[0].messages);
+        expect(success).toBe(true);
+      },
+    );
 
-      const continuationInstructionFound = (
-        streamMessagesByAttempt[1] ?? []
-      ).some(
-        (message: any) =>
-          message.role === "user" &&
-          Array.isArray(message.content) &&
-          message.content.some(
-            (part: any) =>
-              part.type === "text" &&
-              typeof part.text === "string" &&
-              part.text.includes(
-                "previous response stream was interrupted by a transient network error",
-              ),
-          ),
+    it("does not resubmit when the user stops during an authorized retry", async () => {
+      const { event } = createFakeEvent();
+      const controller = new AbortController();
+      mockSettings = buildTestSettings({ enableDyadPro: true });
+      mockChatData = buildTestChat();
+      mockStreamTextImpl = (options) => ({
+        ...createFakeStream([]),
+        fullStream: (async function* () {
+          yield* [];
+          options.onError({ error: resubmittableInterruption() });
+          setTimeout(() => controller.abort(), 0);
+        })(),
+      });
+      const success = await handleLocalAgentStream(
+        event,
+        { chatId: 1, prompt: "test" },
+        controller,
+        {
+          placeholderMessageId: 10,
+          systemPrompt: "You are helpful",
+          dyadRequestId,
+        },
       );
-      expect(continuationInstructionFound).toBe(true);
+      expect(controller.signal.aborted).toBe(true);
+      expect(streamText).toHaveBeenCalledOnce();
+      expect(success).toBe(false);
     });
 
     it("should report circular provider errors without overflowing the stack", async () => {

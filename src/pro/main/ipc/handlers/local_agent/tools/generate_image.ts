@@ -9,9 +9,11 @@ import {
   escapeXmlAttr,
   escapeXmlContent,
 } from "./types";
-import { generateDyadImage } from "@/main/nimi-media";
+import {
+  generateDyadImage,
+  ImageGenerationInterruptedError,
+} from "@/main/nimi-media";
 import { DYAD_MEDIA_DIR_NAME } from "@/ipc/utils/media_path_utils";
-import { DyadError, DyadErrorKind } from "@/errors/dyad_error";
 
 const logger = log.scope("generate_image");
 
@@ -98,9 +100,18 @@ export const generateImageTool: ToolDefinition<
     );
 
     try {
-      const imageData = await generateDyadImage(args.prompt, ctx.abortSignal);
+      const imageData = await generateDyadImage(
+        args.prompt,
+        ctx.abortSignal,
+        "agent-tool",
+      );
 
-      const relativePath = await saveGeneratedImage(imageData, ctx.appPath);
+      const relativePath = await saveGeneratedImage(
+        imageData,
+        ctx.appPath,
+      ).catch((error) => {
+        throw new ImageGenerationInterruptedError(error, "delivery");
+      });
 
       ctx.onXmlComplete(
         `<dyad-image-generation prompt="${escapeXmlAttr(args.prompt)}" path="${escapeXmlAttr(relativePath)}">${escapeXmlContent(relativePath)}</dyad-image-generation>`,

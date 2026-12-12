@@ -928,6 +928,9 @@ export async function processStreamChunks({
   const mcpTranscriptBudget = createMcpTranscriptBudget();
 
   for await (const part of fullStream) {
+    // An error part can end the stream normally. Do not feed a partial
+    // response into repair, continuation, or automatic application.
+    if (part.type === "error") throw part.error;
     let chunk = "";
     if (
       inThinkingBlock &&
@@ -2745,6 +2748,7 @@ This conversation includes one or more image attachments. When the user uploads 
             } satisfies ModelMessage,
           ];
         }
+        let streamErrorReported = false;
         const simpleStreamText = async ({
           chatMessages,
           modelClient,
@@ -2765,9 +2769,13 @@ This conversation includes one or more image attachments. When the user uploads 
             logger.log("sending AI request");
           }
           const streamResult = streamText({
-            maxRetries: 2,
+            maxRetries: 0,
             model: modelClient.model,
-            stopWhen: [stepCountIs(20), hasToolCall("edit-code")],
+            stopWhen: [
+              () => streamErrorReported,
+              stepCountIs(20),
+              hasToolCall("edit-code"),
+            ],
             // Avoids the SDK's O(n^2) per-chunk JSON.stringify of the full
             // accumulated text (see fastTextOutput). We read fullStream parts
             // directly and never consume partialOutput.
@@ -2803,6 +2811,7 @@ This conversation includes one or more image attachments. When the user uploads 
               }
             },
             onError: (error: any) => {
+              streamErrorReported = true;
               let errorMessage = (error as any)?.error?.message;
               const responseBody = error?.error?.responseBody;
               if (errorMessage && responseBody) {
@@ -3259,6 +3268,14 @@ This conversation includes one or more image attachments. When the user uploads 
             }
             return req.chatId;
           }
+          const partialResponse = takePartialResponseForStream(abortController);
+          if (partialResponse) {
+            await db
+              .update(messages)
+              .set({ content: partialResponse })
+              .where(eq(messages.id, placeholderAssistantMessage.id));
+          }
+          if (streamErrorReported) return "error";
           throw streamError;
         }
       }

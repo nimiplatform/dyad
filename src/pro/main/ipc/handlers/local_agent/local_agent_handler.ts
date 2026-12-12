@@ -1,3 +1,6 @@
+import { setTimeout as delay } from "node:timers/promises";
+import { isNimiError } from "@nimiplatform/sdk";
+import { ImageGenerationInterruptedError } from "@/main/nimi-media";
 import { describeRegisteredTool } from "@/ipc/utils/mcp_tool_utils";
 import { recordShellReviewOutcome } from "./shell_review_history";
 import { shellExecutionGuidance } from "@/shared/shell_capability";
@@ -213,25 +216,6 @@ const STREAM_RETRY_BASE_DELAY_MS = 400;
 const STREAM_CONTINUE_MESSAGE =
   "[System] Your previous response stream was interrupted by a transient network error. Continue from exactly where you left off and do not repeat text that has already been sent.";
 const TOOL_ERROR_STATUS_MAX_CHARS = 4_000;
-
-const RETRYABLE_STREAM_ERROR_STATUS_CODES = new Set([
-  408, 429, 500, 502, 503, 504,
-]);
-const RETRYABLE_STREAM_ERROR_PATTERNS = [
-  "server_error",
-  "internal server error",
-  "service unavailable",
-  "bad gateway",
-  "gateway timeout",
-  "too many requests",
-  "rate_limit",
-  "overloaded",
-  "econnrefused",
-  "enotfound",
-  "econnreset",
-  "epipe",
-  "etimedout",
-];
 
 // ============================================================================
 // Tool Streaming State Management
@@ -714,7 +698,6 @@ export async function handleLocalAgentStream(
   // next tail patch is computed against the renderer's actual state.
   // Held in a ref object so sendResponseChunk can mutate it.
   const lastSentRef = { value: "" };
-  let activeRetryReplayEvents: RetryReplayEvent[] | null = null;
   let postCompactionContentStart: number | null = null;
   let savedFinalAiMessages = false;
   let currentInferenceSource: () => InferenceSource | null = () => null;
@@ -1377,6 +1360,22 @@ export async function handleLocalAgentStream(
     const turnOnlyBaseMessages: ModelMessage[] = [];
     let persistedTodoNotice: ModelMessage | undefined;
     const accumulatedAiMessages: ModelMessage[] = [];
+    const saveAiMessages = async () => {
+      try {
+        const aiMessagesJson = getAiMessagesJsonIfWithinLimit(
+          accumulatedAiMessages,
+        );
+        if (aiMessagesJson) {
+          await db
+            .update(messages)
+            .set({ aiMessagesJson, inferenceSource: currentInferenceSource() })
+            .where(eq(messages.id, placeholderMessageId));
+          savedFinalAiMessages = true;
+        }
+      } catch (err) {
+        logger.warn("Failed to save AI messages JSON:", err);
+      }
+    };
     let usedAttachmentAccessTool = false;
     // Track total steps across all passes to detect step limit
     let totalStepsExecuted = 0;
@@ -1428,6 +1427,7 @@ export async function handleLocalAgentStream(
       postMidTurnCompactionStartStep = null;
 
       let passProducedChatText = false;
+      let interruptedImage: ImageGenerationInterruptedError | undefined;
       let responseMessages: ModelMessage[] = [];
       let steps: Array<{
         toolCalls: Array<unknown>;
@@ -1437,11 +1437,15 @@ export async function handleLocalAgentStream(
       let needsContinuationInstruction = false;
       let injectionBaseMessageCount = 0;
 
-      // Retry loop: if the stream terminates with a transient error, captured text/tool events are replayed into message history, a continuation instruction is appended, and the stream is re-opened.
+      // Only Runtime can confirm a rejected request is safe to submit again.
       while (!abortController.signal.aborted) {
-        let streamErrorFromCallback: unknown;
+        let failure:
+          | {
+              error: unknown;
+              phase: "stream_iteration" | "response_finalization";
+            }
+          | undefined;
         const retryReplayEvents: RetryReplayEvent[] = [];
-        activeRetryReplayEvents = retryReplayEvents;
         // Keep the stored history and its compaction boundary in the same
         // canonical shape as the initial messages passed to the AI SDK. The
         // sanitizer can merge split tool-result messages or remove orphaned
@@ -1483,11 +1487,12 @@ export async function handleLocalAgentStream(
           const streamResult = streamText({
             output: fastTextOutput(),
             model: modelClient.model,
-            maxRetries: 2,
+            maxRetries: 0,
             system: systemPrompt,
             messages: sanitizedAttemptMessages,
             tools: allTools,
             stopWhen: [
+              () => failure !== undefined || interruptedImage !== undefined,
               stepCountIs(maxToolCallSteps),
               // Stop after the integration tool so the next stream is started
               // with a freshly built system prompt that includes the new
@@ -1655,6 +1660,16 @@ export async function handleLocalAgentStream(
 
               return result;
             },
+            // Tool execution failures do not reach onError. Record this before
+            // the SDK evaluates stopWhen and sends another model request.
+            onToolExecutionEnd: ({ toolOutput }) => {
+              if (
+                toolOutput.type === "tool-error" &&
+                toolOutput.error instanceof ImageGenerationInterruptedError
+              ) {
+                interruptedImage = toolOutput.error;
+              }
+            },
             onStepFinish: async (step) => {
               const actualModel =
                 modelClient.getRuntimeModel?.() ?? runtimeModel;
@@ -1757,13 +1772,9 @@ export async function handleLocalAgentStream(
                   );
               }
             },
-            onError: (error: any) => {
-              const normalizedError = unwrapStreamError(error);
-              streamErrorFromCallback = normalizedError;
-              logger.error(
-                "Local agent stream error:",
-                getErrorMessage(normalizedError),
-              );
+            onError: ({ error }) => {
+              failure = { error, phase: "stream_iteration" };
+              logger.error("Local agent stream error:", getErrorMessage(error));
             },
           });
 
@@ -1775,7 +1786,6 @@ export async function handleLocalAgentStream(
           cancelOrphanedBaseStream(streamResult);
 
           let inThinkingBlock = false;
-          let streamErrorFromIteration: unknown;
 
           try {
             for await (const part of fullStream) {
@@ -1809,6 +1819,10 @@ export async function handleLocalAgentStream(
               }
 
               switch (part.type) {
+                case "error":
+                  failure ??= { error: part.error, phase: "stream_iteration" };
+                  break;
+
                 case "finish":
                   if (isModelRefusal(part)) {
                     // Refusals are successful responses and may arrive after
@@ -1824,10 +1838,7 @@ export async function handleLocalAgentStream(
                 case "text-delta":
                   passProducedChatText = true;
                   chunk += part.text;
-                  maybeCaptureRetryReplayText(
-                    activeRetryReplayEvents,
-                    part.text,
-                  );
+                  maybeCaptureRetryReplayText(retryReplayEvents, part.text);
                   break;
 
                 case "reasoning-start":
@@ -1978,7 +1989,7 @@ export async function handleLocalAgentStream(
             }
           } catch (error) {
             if (!abortController.signal.aborted) {
-              streamErrorFromIteration = error;
+              failure = { error, phase: "stream_iteration" };
             } else {
               logger.log(
                 `Stream interrupted after abort for chat ${req.chatId}`,
@@ -1993,7 +2004,6 @@ export async function handleLocalAgentStream(
             await updateResponseInDb(placeholderMessageId, fullResponse);
             sendChunk(fullResponse);
           }
-          activeRetryReplayEvents = null;
 
           if (abortController.signal.aborted) {
             break;
@@ -2005,108 +2015,70 @@ export async function handleLocalAgentStream(
             break;
           }
 
-          const streamError =
-            streamErrorFromIteration ?? streamErrorFromCallback;
-          if (streamError) {
-            if (
-              shouldRetryTransientStreamError({
-                error: streamError,
-                retryCount: terminatedRetryCount,
-                aborted: abortController.signal.aborted,
-              })
-            ) {
-              maybeAppendRetryReplayForRetry({
-                retryReplayEvents,
-                currentMessageHistoryRef: currentMessageHistory,
-                accumulatedAiMessagesRef: accumulatedAiMessages,
-                onCurrentMessageHistoryUpdate: (next) =>
-                  (currentMessageHistory = next),
-              });
-              allInjectedMessages.length = 0;
-              terminatedRetryCount += 1;
-              needsContinuationInstruction = true;
-              const retryDelayMs =
-                STREAM_RETRY_BASE_DELAY_MS * terminatedRetryCount;
-              sendTelemetryEvent("local_agent:terminated_stream_retry", {
-                chatId: req.chatId,
-                dyadRequestId,
-                retryCount: terminatedRetryCount,
-                error: String(streamError),
-                phase: "stream_iteration",
-              });
-              logger.warn(
-                `Transient stream termination for chat ${req.chatId}; retrying pass (${terminatedRetryCount}/${MAX_TERMINATED_STREAM_RETRIES}) after ${retryDelayMs}ms`,
-              );
-              await delay(retryDelayMs);
-              continue;
+          if (!failure) {
+            try {
+              steps = await streamResult.steps;
+              responseMessages = await streamResult.responseMessages;
+              break;
+            } catch (error) {
+              failure = { error, phase: "response_finalization" };
             }
+          }
+
+          // A failed stream has no reliable SDK responseMessages. Keep completed
+          // tool exchanges for the next user turn, even when we cannot resume.
+          maybeAppendRetryReplayForRetry({
+            retryReplayEvents,
+            currentMessageHistoryRef: currentMessageHistory,
+            accumulatedAiMessagesRef: accumulatedAiMessages,
+            onCurrentMessageHistoryUpdate: (next) =>
+              (currentMessageHistory = next),
+          });
+          if (
+            accumulatedAiMessages.some((message) => message.role === "tool")
+          ) {
+            await saveAiMessages();
+          }
+
+          if (interruptedImage) throw interruptedImage;
+          const { error, phase } = failure;
+          if (
+            abortController.signal.aborted ||
+            !canResubmitModelRequest(error)
+          ) {
+            throw error;
+          }
+          if (terminatedRetryCount >= MAX_TERMINATED_STREAM_RETRIES) {
             sendTelemetryEvent(
               "local_agent:terminated_stream_retries_exhausted",
               {
                 chatId: req.chatId,
                 dyadRequestId,
                 retryCount: terminatedRetryCount,
-                error: String(streamError),
-                phase: "stream_iteration",
+                error: String(error),
+                phase,
               },
             );
-            throw streamError;
+            throw error;
           }
-
-          try {
-            steps = await streamResult.steps;
-            responseMessages = await streamResult.responseMessages;
-          } catch (err) {
-            if (
-              shouldRetryTransientStreamError({
-                error: err,
-                retryCount: terminatedRetryCount,
-                aborted: abortController.signal.aborted,
-              })
-            ) {
-              maybeAppendRetryReplayForRetry({
-                retryReplayEvents,
-                currentMessageHistoryRef: currentMessageHistory,
-                accumulatedAiMessagesRef: accumulatedAiMessages,
-                onCurrentMessageHistoryUpdate: (next) =>
-                  (currentMessageHistory = next),
-              });
-              allInjectedMessages.length = 0;
-              terminatedRetryCount += 1;
-              needsContinuationInstruction = true;
-              const retryDelayMs =
-                STREAM_RETRY_BASE_DELAY_MS * terminatedRetryCount;
-              sendTelemetryEvent("local_agent:terminated_stream_retry", {
-                chatId: req.chatId,
-                dyadRequestId,
-                retryCount: terminatedRetryCount,
-                error: String(err),
-                phase: "response_finalization",
-              });
-              logger.warn(
-                `Transient stream termination while finalizing response for chat ${req.chatId}; retrying pass (${terminatedRetryCount}/${MAX_TERMINATED_STREAM_RETRIES}) after ${retryDelayMs}ms`,
-              );
-              await delay(retryDelayMs);
-              continue;
-            }
-            if (isTerminatedStreamError(err)) {
-              sendTelemetryEvent(
-                "local_agent:terminated_stream_retries_exhausted",
-                {
-                  chatId: req.chatId,
-                  dyadRequestId,
-                  retryCount: terminatedRetryCount,
-                  error: String(err),
-                  phase: "response_finalization",
-                },
-              );
-            }
-            logger.warn("Failed to retrieve stream response messages:", err);
-            steps = [];
-            responseMessages = [];
-          }
-
-          break;
+          allInjectedMessages.length = 0;
+          terminatedRetryCount += 1;
+          needsContinuationInstruction ||= retryReplayEvents.length > 0;
+          const retryDelayMs =
+            STREAM_RETRY_BASE_DELAY_MS * terminatedRetryCount;
+          sendTelemetryEvent("local_agent:terminated_stream_retry", {
+            chatId: req.chatId,
+            dyadRequestId,
+            retryCount: terminatedRetryCount,
+            error: String(error),
+            phase,
+          });
+          logger.warn(
+            `Runtime allowed resubmission for chat ${req.chatId}; retrying pass (${terminatedRetryCount}/${MAX_TERMINATED_STREAM_RETRIES}) after ${retryDelayMs}ms`,
+          );
+          await delay(retryDelayMs, undefined, {
+            signal: abortController.signal,
+          });
         } finally {
           cleanupAttemptToolStreamingEntries();
         }
@@ -2151,6 +2123,12 @@ export async function handleLocalAgentStream(
           ...currentMessageHistory,
           ...messagesToAccumulate,
         ];
+      }
+
+      if (interruptedImage) {
+        // The SDK completed the step and retained the failed tool call/result pair.
+        await saveAiMessages();
+        throw interruptedImage;
       }
 
       // Check if the model ended with text only (no tool calls in the final step).
@@ -2387,21 +2365,7 @@ export async function handleLocalAgentStream(
       });
     }
 
-    // Save the AI SDK messages for multi-turn tool call preservation
-    try {
-      const aiMessagesJson = getAiMessagesJsonIfWithinLimit(
-        accumulatedAiMessages,
-      );
-      if (aiMessagesJson) {
-        await db
-          .update(messages)
-          .set({ aiMessagesJson, inferenceSource: currentInferenceSource() })
-          .where(eq(messages.id, placeholderMessageId));
-        savedFinalAiMessages = true;
-      }
-    } catch (err) {
-      logger.warn("Failed to save AI messages JSON:", err);
-    }
+    await saveAiMessages();
 
     // In read-only and plan mode, skip commits
     if (!readOnly && !planModeOnly) {
@@ -2601,13 +2565,6 @@ function buildTerminatedRetryContinuationInstruction(): ModelMessage {
   };
 }
 
-function unwrapStreamError(error: unknown): unknown {
-  if (isRecord(error) && "error" in error) {
-    return error.error;
-  }
-  return error;
-}
-
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error) {
     return `${error.name}: ${error.message}`;
@@ -2678,73 +2635,17 @@ function getErrorMessageWithDetails(error: unknown): string {
   return `${message}\n\nDetails: ${responseBody}`;
 }
 
-function isTerminatedStreamError(error: unknown): boolean {
-  const normalized = unwrapStreamError(error);
-  const message = getErrorMessage(normalized).toLowerCase();
-  if (message.includes("typeerror: terminated") || message === "terminated") {
-    return true;
+function canResubmitModelRequest(error: unknown): boolean {
+  if (!isNimiError(error) || !error.retryable) return false;
+  if (error.interruption) {
+    return error.interruption.resubmitDisposition === "caller-may-resubmit";
   }
-  const cause =
-    isRecord(normalized) && "cause" in normalized
-      ? normalized.cause
-      : undefined;
-  if (cause) {
-    return isTerminatedStreamError(cause);
-  }
-  return false;
-}
-
-function isRetryableProviderStreamError(error: unknown): boolean {
-  const normalized = unwrapStreamError(error);
-  if (!isRecord(normalized)) {
-    return false;
-  }
-
-  const statusCode =
-    (typeof normalized.statusCode === "number" && normalized.statusCode) ||
-    (typeof normalized.status === "number" && normalized.status) ||
-    (isRecord(normalized.response) &&
-    typeof normalized.response.status === "number"
-      ? normalized.response.status
-      : undefined);
-
-  if (
-    typeof statusCode === "number" &&
-    (statusCode >= 500 || RETRYABLE_STREAM_ERROR_STATUS_CODES.has(statusCode))
-  ) {
-    return true;
-  }
-
-  const errorString =
-    [
-      typeof normalized.message === "string" ? normalized.message : undefined,
-      typeof normalized.code === "string" ? normalized.code : undefined,
-      typeof normalized.type === "string" ? normalized.type : undefined,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase() || getErrorMessage(normalized).toLowerCase();
-
-  return RETRYABLE_STREAM_ERROR_PATTERNS.some((pattern) =>
-    errorString.includes(pattern),
-  );
-}
-
-function shouldRetryTransientStreamError(params: {
-  error: unknown;
-  retryCount: number;
-  aborted: boolean;
-}): boolean {
-  const { error, retryCount, aborted } = params;
+  // A retryable transport error alone cannot establish whether work started.
   return (
-    !aborted &&
-    retryCount < MAX_TERMINATED_STREAM_RETRIES &&
-    (isTerminatedStreamError(error) || isRetryableProviderStreamError(error))
+    error.source === "runtime" &&
+    (error.actionHint === "resubmit_request" ||
+      error.reasonCode === "AI_PROVIDER_RATE_LIMITED")
   );
-}
-
-async function delay(ms: number): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
 async function updateResponseInDb(messageId: number, content: string) {

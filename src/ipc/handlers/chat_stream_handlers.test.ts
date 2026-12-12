@@ -327,6 +327,31 @@ vi.mock("@/db", () => ({
 }));
 
 describe("processStreamChunks", () => {
+  it("rejects an interrupted write before a continuation or auto-apply can start", async () => {
+    const error = new Error("ECONNRESET");
+    async function* interruptedWrite(): AsyncGenerator<
+      TextStreamPart<ToolSet>
+    > {
+      yield {
+        type: "text-delta",
+        id: "text-1",
+        text: '<dyad-write path="new.ts">partial',
+      };
+      yield { type: "error", error };
+    }
+    await expect(
+      processStreamChunks({
+        fullStream: interruptedWrite() as unknown as AsyncIterableStream<
+          TextStreamPart<ToolSet>
+        >,
+        fullResponse: "",
+        abortController: new AbortController(),
+        chatId: 1,
+        processResponseChunkUpdate: async ({ fullResponse }) => fullResponse,
+      }),
+    ).rejects.toBe(error);
+  });
+
   it("replaces partial output with an inline warning for Fable refusals", async () => {
     async function* refusalParts(): AsyncGenerator<TextStreamPart<ToolSet>> {
       yield {
