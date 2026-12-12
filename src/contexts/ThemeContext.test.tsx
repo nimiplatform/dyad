@@ -56,6 +56,7 @@ function renderTheme() {
 beforeEach(() => {
   localStorage.clear();
   document.documentElement.classList.remove("light", "dark");
+  delete document.documentElement.dataset.nimiScheme;
   h.listener = undefined;
   h.unsubscribe.mockReset();
   h.getNativeThemeState.mockReset();
@@ -76,6 +77,7 @@ describe("ThemeProvider", () => {
 
     await waitFor(() => {
       expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.dataset.nimiScheme).toBe("dark");
       expect(screen.getByTestId("theme-state").textContent).toBe("system:true");
     });
     expect(matchMedia).toHaveBeenCalledWith("(prefers-color-scheme: dark)");
@@ -84,6 +86,7 @@ describe("ThemeProvider", () => {
 
     await waitFor(() => {
       expect(document.documentElement.classList.contains("light")).toBe(true);
+      expect(document.documentElement.dataset.nimiScheme).toBe("light");
       expect(screen.getByTestId("theme-state").textContent).toBe(
         "system:false",
       );
@@ -101,6 +104,7 @@ describe("ThemeProvider", () => {
 
     await waitFor(() => {
       expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.dataset.nimiScheme).toBe("dark");
       expect(screen.getByTestId("theme-state").textContent).toBe("system:true");
     });
   });

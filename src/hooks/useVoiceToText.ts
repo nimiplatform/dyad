@@ -5,6 +5,7 @@ import {
   useManagerLifecycle,
 } from "@/state_machines/react";
 import { createBrowserVoiceCommandRunner } from "@/voice_to_text/commands";
+import { promptForMissingMediaModel } from "@/nimi/runtime";
 import {
   isVoiceRecording,
   isVoiceTranscribing,
@@ -44,9 +45,11 @@ export function useVoiceToText({
 
   const state = useControllerSnapshot(controller);
   const toggleRecording = useCallback(() => {
-    if (enabled || isVoiceRecording(controller.getSnapshot())) {
-      controller.toggle();
-    }
+    const current = controller.getSnapshot();
+    if (!enabled && !isVoiceRecording(current)) return;
+    if (current.type === "idle" && promptForMissingMediaModel("transcribe"))
+      return;
+    controller.toggle();
   }, [controller, enabled]);
 
   return {

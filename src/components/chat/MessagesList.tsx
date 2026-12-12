@@ -14,7 +14,7 @@ import {
   CHAT_SCROLL_RESTORE_EVENT,
   type ChatScrollRestorePosition,
 } from "./scroll/restore";
-import { openDyadModelDrawer } from "@/nimi/runtime";
+import { openChatModelSettings } from "@/nimi/runtime";
 
 import { useStreamChat } from "@/hooks/useStreamChat";
 import { useDisplayedChatMessages } from "@/hooks/useChatStream";
@@ -493,9 +493,7 @@ function FooterComponent({ context }: { context?: FooterContext }) {
               variant="outline"
               size="sm"
               disabled={
-                isRetryLoading ||
-                isUndoLoading ||
-                isAnyVersionMutationPending
+                isRetryLoading || isUndoLoading || isAnyVersionMutationPending
               }
               onClick={handleRetry}
             >
@@ -655,7 +653,8 @@ export const MessagesList = forwardRef<HTMLDivElement, MessagesListProps>(
         ? previewState.session.originBranch
         : null;
     const { streamMessage, isStreaming } = useStreamChat();
-    const { isAnyProviderSetup, isLoading: checkingModel } = useLanguageModelProviders();
+    const { isAnyProviderSetup, isLoading: checkingModel } =
+      useLanguageModelProviders();
     const { settings } = useSettings();
     const [isUndoLoading, setIsUndoLoading] = useState(false);
     const [isRetryLoading, setIsRetryLoading] = useState(false);
@@ -680,12 +679,13 @@ export const MessagesList = forwardRef<HTMLDivElement, MessagesListProps>(
       setIsRetryLoading(loading);
     }, []);
 
-    const renderSetupBanner = useCallback(() =>
-      !checkingModel && !isAnyProviderSetup() ? (
-        <Button variant="outline" size="sm" onClick={() => openDyadModelDrawer("main")}>
-          Choose a chat model
-        </Button>
-      ) : null,
+    const renderSetupBanner = useCallback(
+      () =>
+        !checkingModel && !isAnyProviderSetup() ? (
+          <Button variant="outline" size="sm" onClick={openChatModelSettings}>
+            Choose a chat model
+          </Button>
+        ) : null,
       [checkingModel, isAnyProviderSetup],
     );
 

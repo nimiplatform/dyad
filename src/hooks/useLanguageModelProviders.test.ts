@@ -1,6 +1,6 @@
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useLanguageModelProviders } from "./useLanguageModelProviders";
 
@@ -8,9 +8,9 @@ const { get, useSnapshot } = vi.hoisted(() => ({
   get: vi.fn(),
   useSnapshot: vi.fn(),
 }));
-vi.mock("@/nimi/runtime", () => ({
+vi.mock("@/nimi/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/nimi/runtime")>()),
   useNimiDesktopSnapshot: useSnapshot,
-  subscribeNimiSlotChange: () => () => {},
 }));
 afterEach(() => vi.clearAllMocks());
 function mount(runtime: object) {
@@ -47,6 +47,40 @@ it.each(["ready", "unavailable"])(
     expect(result.current.isProviderSetup("custom")).toBe(false);
   },
 );
+it("rechecks chat only after changes to its own slot and unsubscribes on unmount", async () => {
+  get.mockResolvedValue({ effectiveSelections: [] });
+  const { result, unmount } = mount({
+    status: "connected",
+    scope: {
+      viewKey: "project-b",
+      signal: new AbortController().signal,
+      client: { aiConfig: { get } },
+    },
+  });
+  const changed = (slotId: string) =>
+    document.dispatchEvent(
+      new CustomEvent("nimi:slot-change", { detail: { slotId } }),
+    );
+  await waitFor(() => expect(result.current.isSuccess).toBe(true));
+  expect(result.current.isAnyProviderSetup()).toBe(false);
+  act(() => {
+    changed("image");
+  });
+  expect(get).toHaveBeenCalledOnce();
+  get.mockResolvedValue({
+    effectiveSelections: [
+      { capabilityContract: "text.generate", state: "ready" },
+    ],
+  });
+  act(() => {
+    changed("main");
+  });
+  await waitFor(() => expect(result.current.isAnyProviderSetup()).toBe(true));
+  unmount();
+  changed("main");
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 it("does not read model settings from a disconnected session", () => {
   const { result } = mount({ status: "disconnected" });
   expect(result.current.isAnyProviderSetup()).toBe(false);

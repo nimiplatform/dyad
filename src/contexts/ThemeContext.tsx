@@ -61,7 +61,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
     const root = window.document.documentElement;
     root.classList.remove("light", "dark");
-    root.classList.add(isDarkMode ? "dark" : "light");
+    root.dataset.nimiScheme = isDarkMode ? "dark" : "light";
+    root.classList.add(root.dataset.nimiScheme);
   }, [isDarkMode, theme]);
 
   return (

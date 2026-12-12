@@ -180,6 +180,7 @@ function RootLayoutContent({ children }: { children: ReactNode }) {
   useEffect(() => {
     const parsed = LanguageSchema.safeParse(settings?.language);
     const language = parsed.success ? parsed.data : "en";
+    document.documentElement.lang = language;
     if (i18n.language !== language) {
       i18n.changeLanguage(language);
     }

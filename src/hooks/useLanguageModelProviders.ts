@@ -14,7 +14,8 @@ export function useLanguageModelProviders() {
 
   useEffect(
     () =>
-      subscribeNimiSlotChange(() => {
+      subscribeNimiSlotChange((slotId) => {
+        if (slotId !== "main") return;
         void queryClient.invalidateQueries({
           queryKey: ["dyad-model-availability"],
         });

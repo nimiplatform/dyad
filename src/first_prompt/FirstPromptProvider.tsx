@@ -46,7 +46,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { openDyadModelDrawer, useNimiDesktopSnapshot } from "@/nimi/runtime";
+import { openChatModelSettings, useNimiDesktopSnapshot } from "@/nimi/runtime";
 import {
   createFirstPromptCommandRunner,
   getRequestedChatModeForFirstPrompt,
@@ -321,7 +321,7 @@ export function FirstPromptProvider({
                 className="rounded-md border px-3 py-1.5 text-sm font-medium"
                 onClick={() => {
                   if (!hasConfiguredProvider) {
-                    openDyadModelDrawer("main");
+                    openChatModelSettings();
                     return;
                   }
                   setIsSetupDialogOpen(false);

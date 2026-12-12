@@ -10,7 +10,7 @@ import {
 } from "@/hooks/useCustomThemes";
 import { ipc } from "@/ipc/types";
 import { useLanguageModelProviders } from "@/hooks/useLanguageModelProviders";
-import { openDyadModelDrawer } from "@/nimi/runtime";
+import { openChatModelSettings } from "@/nimi/runtime";
 import { showError } from "@/lib/toast";
 import { toast } from "sonner";
 import { useUserBudgetInfo } from "@/hooks/useUserBudgetInfo";
@@ -503,9 +503,7 @@ export function AIGeneratorTab({
 
       {/* Generate Button */}
       <Button
-        onClick={
-          needsModel ? () => openDyadModelDrawer("main") : handleGenerate
-        }
+        onClick={needsModel ? openChatModelSettings : handleGenerate}
         disabled={
           checkingModel ||
           isGenerating ||

@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useLoadApps } from "@/hooks/useLoadApps";
 import { useGenerateImage } from "@/hooks/useGenerateImage";
+import { promptForMissingMediaModel } from "@/nimi/runtime";
 import { useUserBudgetInfo } from "@/hooks/useUserBudgetInfo";
 import { AiAccessBanner } from "./ProBanner";
 import { AppSearchSelect } from "./AppSearchSelect";
@@ -109,7 +110,7 @@ export function ImageGeneratorDialog({
     if (isSubmitting || !prompt.trim() || effectiveTargetAppId === null) return;
 
     const targetApp = apps.find((a) => a.id === effectiveTargetAppId);
-    if (!targetApp) return;
+    if (!targetApp || promptForMissingMediaModel("image")) return;
 
     const attempt = submissionAttemptRef.current + 1;
     submissionAttemptRef.current = attempt;

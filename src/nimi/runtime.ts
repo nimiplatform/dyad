@@ -6,10 +6,9 @@ import {
   type NimiAppSessionSnapshot,
   type NimiShellBootstrap,
   type NimiShellElement,
+  type NimiShellEvents,
 } from "@nimiplatform/app-shell/runtime";
 import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
-
-export type DyadAiSlotId = "main" | "embed" | "image" | "transcribe";
 
 export function getDesktopShellBootstrap(): NimiShellBootstrap {
   const projected =
@@ -75,12 +74,10 @@ export function subscribeNimiDesktopShell(listener: () => void): () => void {
   document.addEventListener("nimi:ready", onEvent);
   document.addEventListener("nimi:state-change", onEvent);
   document.addEventListener("nimi:scope-change", onEvent);
-  document.addEventListener("nimi:slot-change", onEvent);
   return () => {
     document.removeEventListener("nimi:ready", onEvent);
     document.removeEventListener("nimi:state-change", onEvent);
     document.removeEventListener("nimi:scope-change", onEvent);
-    document.removeEventListener("nimi:slot-change", onEvent);
   };
 }
 
@@ -89,8 +86,7 @@ export function subscribeNimiSlotChange(
 ): () => void {
   if (typeof document === "undefined") return () => {};
   const onSlotChange = (event: Event) => {
-    const detail = (event as CustomEvent<{ readonly slotId?: string }>).detail;
-    listener(detail?.slotId ?? "main");
+    listener((event as NimiShellEvents["nimi:slot-change"]).detail.slotId);
   };
   document.addEventListener("nimi:slot-change", onSlotChange);
   return () => {
@@ -106,6 +102,20 @@ export function useNimiDesktopSnapshot(): NimiAppSessionSnapshot {
   );
 }
 
-export function openDyadModelDrawer(slotId?: DyadAiSlotId): void {
-  getNimiShell()?.openModelDrawer(slotId);
+export function openChatModelSettings(): void {
+  getNimiShell()?.openCenter({ section: "models", slotId: "main" });
+}
+
+export function promptForMissingMediaModel(
+  slotId: "image" | "transcribe",
+): boolean {
+  const shell = getNimiShell();
+  if (
+    !shell?.scope ||
+    shell.getSlotState(slotId)?.posture !== "not-configured"
+  ) {
+    return false;
+  }
+  shell.openCenter({ section: "models", slotId });
+  return true;
 }

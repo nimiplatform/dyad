@@ -8,6 +8,15 @@ import {
   MAX_AUDIO_RECORDING_DURATION_MS,
 } from "@/ipc/types/audio";
 
+const shell = vi.hoisted(() => ({
+  scope: {},
+  openCenter: vi.fn(),
+  getSlotState: vi.fn(),
+}));
+vi.mock("@nimiplatform/app-shell/runtime", () => ({
+  getNimiShell: () => shell,
+}));
+
 const { transcribeAudioMock } = vi.hoisted(() => ({
   transcribeAudioMock: vi.fn(),
 }));
@@ -58,6 +67,8 @@ describe("useVoiceToText", () => {
       },
     );
     transcribeAudioMock.mockReset();
+    shell.getSlotState.mockReturnValue({ posture: "local-configured" });
+    shell.openCenter.mockReset();
     mediaRecorderInstances = [];
     trackStopMock = vi.fn();
 
@@ -88,6 +99,20 @@ describe("useVoiceToText", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it("opens dictation settings before asking for the microphone when no model is set", () => {
+    shell.getSlotState.mockReturnValue({ posture: "not-configured" });
+    const { result } = renderHook(() =>
+      useVoiceToText({ enabled: true, onTranscription: vi.fn() }),
+    );
+    act(() => result.current.toggleRecording());
+    expect(shell.openCenter).toHaveBeenCalledWith({
+      section: "models",
+      slotId: "transcribe",
+    });
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+    expect(result.current.isVoiceBusy).toBe(false);
   });
 
   it("reports voice as busy while the microphone is still being acquired", async () => {

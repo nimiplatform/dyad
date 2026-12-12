@@ -11,6 +11,16 @@ import { ImageGeneratorDialog } from "./ImageGeneratorDialog";
 
 const mocks = vi.hoisted(() => ({
   start: vi.fn(),
+  getSlotState: vi.fn(),
+  openCenter: vi.fn(),
+}));
+
+vi.mock("@nimiplatform/app-shell/runtime", () => ({
+  getNimiShell: () => ({
+    scope: {},
+    getSlotState: mocks.getSlotState,
+    openCenter: mocks.openCenter,
+  }),
 }));
 
 function deferred<T>() {
@@ -77,6 +87,30 @@ vi.mock("./AppSearchSelect", () => ({ AppSearchSelect: () => null }));
 describe("ImageGeneratorDialog", () => {
   beforeEach(() => {
     mocks.start.mockReset();
+    mocks.openCenter.mockReset();
+    mocks.getSlotState.mockReturnValue({ posture: "cloud-configured" });
+  });
+
+  it("opens the image slot without consuming or submitting the prompt", () => {
+    mocks.getSlotState.mockReturnValue({ posture: "not-configured" });
+    const onOpenChange = vi.fn();
+    render(
+      <ImageGeneratorDialog
+        open
+        defaultAppId={7}
+        onOpenChange={onOpenChange}
+      />,
+    );
+    const prompt = screen.getByLabelText("Prompt") as HTMLTextAreaElement;
+    fireEvent.change(prompt, { target: { value: "A lighthouse" } });
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect(mocks.openCenter).toHaveBeenCalledWith({
+      section: "models",
+      slotId: "image",
+    });
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(prompt.value).toBe("A lighthouse");
   });
 
   it("keeps the dialog and prompt open when submit admission is rejected", async () => {

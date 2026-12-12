@@ -11,7 +11,7 @@ import { AIGeneratorTab } from "./AIGeneratorTab";
 const state = vi.hoisted(() => ({
   ready: false,
   hasAccess: true,
-  openDrawer: vi.fn(),
+  openCenter: vi.fn(),
   fromUrl: vi.fn(),
   fromImages: vi.fn(),
 }));
@@ -22,7 +22,9 @@ vi.mock("@/hooks/useLanguageModelProviders", () => ({
     isAnyProviderSetup: () => state.ready,
   }),
 }));
-vi.mock("@/nimi/runtime", () => ({ openDyadModelDrawer: state.openDrawer }));
+vi.mock("@nimiplatform/app-shell/runtime", () => ({
+  getNimiShell: () => ({ openCenter: state.openCenter }),
+}));
 vi.mock("@/hooks/useUserBudgetInfo", () => ({
   useUserBudgetInfo: () => ({ userBudget: state.hasAccess ? {} : undefined }),
 }));
@@ -67,7 +69,10 @@ it("preserves the reference while choosing the chat model and never submits on s
     target: { value: url },
   });
   fireEvent.click(screen.getByRole("button", { name: "Choose a chat model" }));
-  expect(state.openDrawer).toHaveBeenCalledWith("main");
+  expect(state.openCenter).toHaveBeenCalledWith({
+    section: "models",
+    slotId: "main",
+  });
 
   state.ready = true;
   view.rerender(editor(onDraft));
