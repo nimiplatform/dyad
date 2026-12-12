@@ -14,7 +14,7 @@ import { VitePlugin } from "@electron-forge/plugin-vite";
 import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 import { AutoUnpackNativesPlugin } from "@electron-forge/plugin-auto-unpack-natives";
-import { copyFileSync, readFileSync } from "fs";
+import { copyFileSync, existsSync, readFileSync } from "fs";
 import path from "node:path";
 import { createRequire } from "module";
 
@@ -161,6 +161,24 @@ const ignore = (file: string) => {
 const isEndToEndTestBuild = process.env.E2E_TEST_BUILD === "true";
 const isWindowsSigningEnabled = process.env.WINDOWS_SIGN === "true";
 const shouldSkipNativeRebuild = process.env.DYAD_SKIP_NATIVE_REBUILD === "true";
+// node-pty ships Node-API binaries and the matching ConPTY / WinPTY helpers.
+// Honor an explicit source build or a package installed without those binaries.
+const ptyPrebuild = path.join(
+  path.dirname(require.resolve("node-pty/package.json")),
+  "prebuilds",
+  "win32-x64",
+);
+const useBundledPty =
+  process.platform === "win32" &&
+  process.arch === "x64" &&
+  process.env.npm_config_build_from_source !== "true" &&
+  [
+    "conpty.node",
+    "conpty_console_list.node",
+    "pty.node",
+    "winpty-agent.exe",
+    "winpty.dll",
+  ].every((name) => existsSync(path.join(ptyPrebuild, name)));
 const nativeRebuildModules = [
   "better-sqlite3",
   "node-pty",
@@ -177,6 +195,11 @@ if (isWindowsSigningEnabled && !process.env.AZURE_CODE_SIGNING_DLIB) {
 
 const config: ForgeConfig = {
   packagerConfig: {
+    // Windows resources only accept numeric fields. The app keeps its full
+    // prerelease identifier in package.json for updates and version display.
+    ...(process.platform === "win32" && {
+      appVersion: packageJson.version.split(/[-+]/, 1)[0],
+    }),
     // E2E test builds install local file: dependencies as links on Windows.
     // Dereference them so packaging does not require symlink privileges in the temp app.
     // Local file: native packages install as symlinks; dereference them so the
@@ -277,6 +300,7 @@ const config: ForgeConfig = {
     ? { onlyModules: [] }
     : {
         extraModules: nativeRebuildModules,
+        ignoreModules: useBundledPty ? ["node-pty"] : [],
         force: true,
       },
   makers: [
