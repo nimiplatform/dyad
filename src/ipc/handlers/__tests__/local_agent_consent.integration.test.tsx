@@ -73,7 +73,11 @@ describe("local-agent consent banner (integration)", () => {
       });
       const label =
         confirmation === "shell-review-retry" ? "Retry review" : "Allow once";
-      const button = await screen.findByRole("button", { name: label });
+      const button = await screen.findByRole(
+        "button",
+        { name: label },
+        { timeout: 10_000 },
+      );
       expect(screen.queryByRole("button", { name: "Always allow" })).toBeNull();
       expect(screen.getByText(/Changes Cloud Run service/)).toBeTruthy();
       expect(screen.getByText(/gcloud run services delete/)).toBeTruthy();

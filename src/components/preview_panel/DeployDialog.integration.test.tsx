@@ -568,13 +568,14 @@ describe("guided deployment (renderer and real IPC)", () => {
     await click("Continue to deployment");
     await screen.findByText(/This app and GitHub are not in sync yet/);
     await click("Commit changes and sync to GitHub");
-    await waitFor(
-      async () => {
-        expect(git("status", "--porcelain")).toBe("");
-        expect(await remoteHead()).toBe(git("rev-parse", "HEAD"));
-      },
-      { timeout: 20_000 },
-    );
+    // Polling git status while the IPC handler stages files can lock its index.
+    await harness.bridge.settleInFlight(20_000);
+    expect(calls("git:commit-changes")).toHaveLength(1);
+    expect(git("status", "--porcelain")).toBe("");
+    const prepared = git("rev-parse", "HEAD");
+    await waitFor(async () => expect(await remoteHead()).toBe(prepared), {
+      timeout: 20_000,
+    });
     expect(git("log", "-1", "--format=%s")).toBe("Prepare deployment");
     expect(
       screen.getByRole("heading", { name: "Step 2 — GitHub repository" }),
