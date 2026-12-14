@@ -91,6 +91,7 @@ local_development:
     renderer_origin: http://127.0.0.1:1478
     host_source_directory: src
 metadata:
+  release_notes: NIMI_RELEASE_NOTES.md
   author: Will Chen, Dyad Tech, Inc. and Dyad contributors
   icon: assets/nimi-icon.png
   homepage_url: https://github.com/nimiplatform/dyad

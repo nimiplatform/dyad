@@ -92,7 +92,9 @@ const ignore = (file: string) => {
   }
   if (
     file === "/node_modules/@nimiplatform" ||
-    file.startsWith("/node_modules/@nimiplatform/kit-protected-local-win32-x64") ||
+    file.startsWith(
+      "/node_modules/@nimiplatform/kit-protected-local-win32-x64",
+    ) ||
     file.startsWith("/assets/icon") ||
     file === "/assets" ||
     ["/LICENSE", "/NOTICE", "/src", "/src/pro", "/src/pro/LICENSE"].includes(
@@ -179,8 +181,18 @@ const useBundledPty =
     "winpty-agent.exe",
     "winpty.dll",
   ].every((name) => existsSync(path.join(ptyPrebuild, name)));
+// better-sqlite3 13 ships Node-API binaries for the supported Electron hosts.
+const useBundledSqlite =
+  process.env.npm_config_build_from_source !== "true" &&
+  existsSync(
+    path.join(
+      path.dirname(require.resolve("better-sqlite3/package.json")),
+      "prebuilds",
+      `${process.platform}-${process.arch}.node`,
+    ),
+  );
 const nativeRebuildModules = [
-  "better-sqlite3",
+  ...(!useBundledSqlite ? ["better-sqlite3"] : []),
   "node-pty",
   "mustardscript",
   ...(process.platform === "darwin" ? ["dyad-keychain-reader"] : []),
@@ -291,7 +303,9 @@ const config: ForgeConfig = {
         "{node_modules/dyad-keychain-reader,node_modules/node-pty,node_modules/mustardscript,node_modules/@mustardscript}",
     },
     ignore,
-    extraResource: ["node_modules/dugite/git", "node_modules/@vscode",
+    extraResource: [
+      "node_modules/dugite/git",
+      "node_modules/@vscode",
       ...(process.platform === "darwin" ? ["dist-electron/nimi-native"] : []),
     ],
     // ignore: [/node_modules\/(?!(better-sqlite3|bindings|file-uri-to-path)\/)/],
@@ -300,7 +314,10 @@ const config: ForgeConfig = {
     ? { onlyModules: [] }
     : {
         extraModules: nativeRebuildModules,
-        ignoreModules: useBundledPty ? ["node-pty"] : [],
+        ignoreModules: [
+          ...(useBundledPty ? ["node-pty"] : []),
+          ...(useBundledSqlite ? ["better-sqlite3"] : []),
+        ],
         force: true,
       },
   makers: [

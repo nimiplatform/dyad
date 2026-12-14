@@ -1,8 +1,9 @@
 packages:
   - .
 nodeLinker: hoisted
-onlyBuiltDependencies:
+ignoredBuiltDependencies:
   - better-sqlite3
+onlyBuiltDependencies:
   - dugite
   - dyad-keychain-reader
   - esbuild

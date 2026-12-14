@@ -1,5 +1,6 @@
 # Set the default behavior, in case people don't have core.autocrlf set.
 * text=auto
+scripts/pnpm-install-retry.sh text eol=lf
 
 # Preserve PDF bytes, including stream lengths and cross-reference offsets.
 *.pdf binary
@@ -23,3 +24,6 @@ src/ipc/utils/zip/__fixtures__/*.zip binary
 
 # Keep the upstream license bytes identical on every target.
 LICENSE -text
+NIMI_APP.md text eol=lf
+NIMI_APP.*.md text eol=lf
+NIMI_RELEASE_NOTES.md text eol=lf

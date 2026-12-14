@@ -1,0 +1,7 @@
+# Dyad 1.25.0 for Nimi
+
+- Select chat, code search, image and dictation models in Nimi Center. The editor keeps your prompt when switching models.
+- Start from a description or import an existing app. Review the plan and proposed file changes, then try them in the preview.
+- Keep projects in ordinary Git repositories on your PC and open them in your own editor.
+
+Only approve commands and file changes you understand. Cloud requests may include code, prompts, images or voice recordings.

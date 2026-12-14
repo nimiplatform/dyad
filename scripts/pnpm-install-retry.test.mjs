@@ -2,13 +2,22 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const script = fileURLToPath(
   new URL("./pnpm-install-retry.sh", import.meta.url),
 );
+
+// Git for Windows provides Bash even when the WSL launcher has no distro.
+const bash =
+  process.platform === "win32"
+    ? path.resolve(
+        execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(),
+        "../../../bin/bash.exe",
+      )
+    : "bash";
 
 for (const failures of [0, 2, 3]) {
   test(`pnpm warmup handles ${failures} failed registry attempts`, async () => {
@@ -38,7 +47,7 @@ fi
       await writeFile(path.join(bin, "sleep"), "#!/bin/bash\nexit 0\n", {
         mode: 0o755,
       });
-      const result = spawnSync("bash", [script, project], {
+      const result = spawnSync(bash, [script, project], {
         encoding: "utf8",
         env: {
           ...process.env,
