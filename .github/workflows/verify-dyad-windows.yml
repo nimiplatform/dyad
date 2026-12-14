@@ -1,0 +1,27 @@
+name: Verify Dyad Windows candidate
+
+on:
+  push:
+    branches: [nimi]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: ">=24.24.0 <25.0.0"
+          check-latest: true
+          package-manager-cache: false
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec nimi-app check --production
+      - run: pnpm run ts
+      - run: pnpm exec nimi-app test

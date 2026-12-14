@@ -1,9 +1,13 @@
 import {
   createNimiAppSession,
-  ensureNimiShellMounted,
+  registerNimiShellElements,
+  type NimiShellCustomElement,
 } from "@nimiplatform/app-shell/runtime";
 import { getDesktopShellBootstrap } from "@/nimi/runtime";
-import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
+import type {
+  NimiAppLocalSessionProjection,
+  NimiLocalAppClient,
+} from "@nimiplatform/sdk/app";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 
@@ -675,7 +679,6 @@ export async function setupHybridChatHarness(
       bootstrapScript.textContent = JSON.stringify(getDesktopShellBootstrap());
       (document.head ?? document.documentElement).appendChild(bootstrapScript);
     }
-    const nimiShell = ensureNimiShellMounted(document);
     // Renderer-business fixtures get a scoped test client. Model execution is
     // tested separately from this presentation context.
     const nimiSession = createNimiAppSession({
@@ -683,7 +686,19 @@ export async function setupHybridChatHarness(
       openAccountOwner: async () => {},
       client: {
         auth: {
-          status: async () => ({ sessionBound: true, state: "session-bound" }),
+          status: async (): Promise<NimiAppLocalSessionProjection> => ({
+            mode: "local-app",
+            sessionBound: true,
+            state: "session-bound",
+            reasonCode: "",
+            actionHint: "",
+            retryable: false,
+            features: {
+              modelSettings: true,
+              localAgents: false,
+              agentManagement: false,
+            },
+          }),
         },
         currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
         aiConfig: {
@@ -702,8 +717,15 @@ export async function setupHybridChatHarness(
         },
       } as unknown as NimiLocalAppClient,
     });
-    nimiShell?.attachSession(nimiSession, { autoStart: false });
+    // Connecting the element first would start a second, unbound session
+    // and make the renderer inert while its access check is in flight.
     await nimiSession.start();
+    registerNimiShellElements();
+    const nimiShell = document.createElement(
+      "nimi-shell",
+    ) as NimiShellCustomElement;
+    nimiShell.attachSession(nimiSession, { autoStart: false });
+    document.body.appendChild(nimiShell);
 
     if (options.testBuild) {
       process.env.FAKE_LLM_PORT = String(nodeHarness.fakeLlmPort);
@@ -1718,8 +1740,8 @@ export async function setupHybridChatHarness(
           Array.from(mcpHttpProcesses, (child) => stopChildProcess(child)),
         );
         mcpHttpProcesses.clear();
+        nimiShell.remove();
         nimiSession.dispose();
-        nimiShell?.remove();
         await nodeHarness.dispose();
       } catch (error) {
         teardownError = error;

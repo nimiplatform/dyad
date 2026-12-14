@@ -1,6 +1,7 @@
-# Dyad 1.25.1 for Nimi
+# Dyad 1.25.2 for Nimi
 
 - Select chat, code search, image and dictation models in Nimi Center. The editor keeps your prompt when switching models.
+- Continue imported conversations with their saved messages. New replies use your selected Nimi model without resuming a separate CLI session.
 - Start from a description or import an existing app. Review the plan and proposed file changes, then try them in the preview.
 - Keep projects in ordinary Git repositories on your PC and open them in your own editor.
 
