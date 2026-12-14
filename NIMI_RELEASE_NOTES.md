@@ -1,4 +1,4 @@
-# Dyad 1.25.0 for Nimi
+# Dyad 1.25.1 for Nimi
 
 - Select chat, code search, image and dictation models in Nimi Center. The editor keeps your prompt when switching models.
 - Start from a description or import an existing app. Review the plan and proposed file changes, then try them in the preview.

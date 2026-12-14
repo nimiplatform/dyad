@@ -1,5 +1,6 @@
 packages:
   - .
+  - testing/fake-llm-server
 nodeLinker: hoisted
 ignoredBuiltDependencies:
   - better-sqlite3
