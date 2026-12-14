@@ -3,6 +3,7 @@ import {
   registerNimiShellElements,
   type NimiShellCustomElement,
 } from "@nimiplatform/app-shell/runtime";
+import { createNimiLocalAIConfigCapabilityIntent } from "@nimiplatform/sdk/ai";
 import { getDesktopShellBootstrap } from "@/nimi/runtime";
 import type {
   NimiAppLocalSessionProjection,
@@ -215,6 +216,23 @@ const LazyPluginDetailPage = lazy(() =>
     default: module.PluginDetailPage,
   })),
 );
+
+/** Renderer and IPC fixtures see the same declared local routes, without a real model. */
+export const hybridAiConfig = {
+  async get({ slotId }: { slotId: string }) {
+    const slots = getDesktopShellBootstrap().aiSlots ?? [];
+    const capabilities = slots
+      .filter((slot) => (slot.recordSlotId ?? slot.slotId) === slotId)
+      .map(({ capabilityContract }) =>
+        createNimiLocalAIConfigCapabilityIntent({ capabilityContract }),
+      );
+    return {
+      config: capabilities.length ? { capabilities } : null,
+      revision: capabilities.length ? "1" : "0",
+      effectiveSelections: [],
+    };
+  },
+};
 
 export interface HybridChatHarnessOptions extends ChatFlowHarnessOptions {
   /**
@@ -701,20 +719,7 @@ export async function setupHybridChatHarness(
           }),
         },
         currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
-        aiConfig: {
-          get: async () => ({
-            config: null,
-            revision: "1",
-            effectiveSelections: [
-              {
-                capabilityContract: "text.generate",
-                state: "ready",
-                resource: null,
-                reasons: [],
-              },
-            ],
-          }),
-        },
+        aiConfig: hybridAiConfig,
       } as unknown as NimiLocalAppClient,
     });
     // Connecting the element first would start a second, unbound session
