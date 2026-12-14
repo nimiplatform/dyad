@@ -1,4 +1,4 @@
-# Dyad 1.25.2 for Nimi
+# Dyad 1.25.3 for Nimi
 
 - Select chat, code search, image and dictation models in Nimi Center. The editor keeps your prompt when switching models.
 - Continue imported conversations with their saved messages. New replies use your selected Nimi model without resuming a separate CLI session.
