@@ -1,5 +1,4 @@
-# Nightly disk cleanup for self-hosted macOS CI runners.
-# Runs at 12:00 UTC (4:00 AM PST / 5:00 AM PDT) to prevent disk exhaustion.
+# Manual disk cleanup for self-hosted macOS CI runners.
 # After cleanup, reboots runners, then a verification job checks disk space.
 # Safe to run manually via workflow_dispatch for testing.
 #
@@ -8,12 +7,9 @@
 # Without this, the verify job will hang waiting for a runner that never
 # re-registers with GitHub Actions.
 
-name: Nightly Runner Cleanup
+name: Runner Cleanup
 
 on:
-  schedule:
-    # GitHub cron is UTC and does not adjust for daylight saving time.
-    - cron: "0 12 * * *"
   workflow_dispatch:
 
 jobs:
@@ -27,7 +23,7 @@ jobs:
       - name: Checkout (for cleanup script)
         uses: actions/checkout@v5
 
-      - name: Nightly disk cleanup
+      - name: Disk cleanup
         env:
           CI_NIGHTLY_CLEANUP: "1"
         run: bash scripts/ci-cleanup-macos.sh
