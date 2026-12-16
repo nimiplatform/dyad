@@ -37,7 +37,8 @@ If you're interested in contributing to dyad, please read our [contributing](./C
 
 The `nimi` branch starts from Dyad 1.25.0-beta.1 at `fc5d8c1fde58c411c5b143f0af8130f9e9479ea9`. It also includes the upstream v1.24.0 stable release at `8d53e02914cdcff53d55b0e0413becb4aaa48645`. That release promoted the version metadata on the stable branch; this fork retains its newer 1.25.0-beta.1 base and Nimi App version. The app keeps its Electron workspace, SQLite database, project files, and Git history. The Nimi build targets macOS arm64 and Windows x64. Run `pnpm dev` under Nimi Home for the supervised desktop workspace. Use `pnpm dev:web` for the HTTPS companion. Choose the model in the side drawer. Dyad Pro billing remains in Dyad settings. Original notices and the separate license for `src/pro` apply.
 
-
 Install the public dependencies with the pinned pnpm version and `pnpm install --frozen-lockfile`. The lockfile includes the SDK, Kit, the Vercel AI adapter and App Tools.
+
+On Windows, put Git Bash before the WSL launcher on `PATH` for the registry retry tests. The chat tests use both a local model fixture and the Nimi adapter to check how imported conversations and saved CLI preferences affect new turns.
 
 The hosted companion needs its own registered source and the primary PC's approval. In Home, grant the Web source the operations you want to use on the installed Dyad workspace. Reading a saved answer and creating a new planning chat are separate grants.
