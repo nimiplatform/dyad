@@ -1,9 +1,14 @@
 import {
   createNimiAppSession,
-  ensureNimiShellMounted,
+  registerNimiShellElements,
+  type NimiShellCustomElement,
 } from "@nimiplatform/app-shell/runtime";
+import { createNimiLocalAIConfigCapabilityIntent } from "@nimiplatform/sdk/ai";
 import { getDesktopShellBootstrap } from "@/nimi/runtime";
-import type { NimiLocalAppClient } from "@nimiplatform/sdk/app";
+import type {
+  NimiAppLocalSessionProjection,
+  NimiLocalAppClient,
+} from "@nimiplatform/sdk/app";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import path from "node:path";
 
@@ -211,6 +216,23 @@ const LazyPluginDetailPage = lazy(() =>
     default: module.PluginDetailPage,
   })),
 );
+
+/** Renderer and IPC fixtures see the same declared local routes, without a real model. */
+export const hybridAiConfig = {
+  async get({ slotId }: { slotId: string }) {
+    const slots = getDesktopShellBootstrap().aiSlots ?? [];
+    const capabilities = slots
+      .filter((slot) => (slot.recordSlotId ?? slot.slotId) === slotId)
+      .map(({ capabilityContract }) =>
+        createNimiLocalAIConfigCapabilityIntent({ capabilityContract }),
+      );
+    return {
+      config: capabilities.length ? { capabilities } : null,
+      revision: capabilities.length ? "1" : "0",
+      effectiveSelections: [],
+    };
+  },
+};
 
 export interface HybridChatHarnessOptions extends ChatFlowHarnessOptions {
   /**
@@ -675,7 +697,6 @@ export async function setupHybridChatHarness(
       bootstrapScript.textContent = JSON.stringify(getDesktopShellBootstrap());
       (document.head ?? document.documentElement).appendChild(bootstrapScript);
     }
-    const nimiShell = ensureNimiShellMounted(document);
     // Renderer-business fixtures get a scoped test client. Model execution is
     // tested separately from this presentation context.
     const nimiSession = createNimiAppSession({
@@ -683,27 +704,33 @@ export async function setupHybridChatHarness(
       openAccountOwner: async () => {},
       client: {
         auth: {
-          status: async () => ({ sessionBound: true, state: "session-bound" }),
-        },
-        currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
-        aiConfig: {
-          get: async () => ({
-            config: null,
-            revision: "1",
-            effectiveSelections: [
-              {
-                capabilityContract: "text.generate",
-                state: "ready",
-                resource: null,
-                reasons: [],
-              },
-            ],
+          status: async (): Promise<NimiAppLocalSessionProjection> => ({
+            mode: "local-app",
+            sessionBound: true,
+            state: "session-bound",
+            reasonCode: "",
+            actionHint: "",
+            retryable: false,
+            features: {
+              modelSettings: true,
+              localAgents: false,
+              agentManagement: false,
+            },
           }),
         },
+        currentUser: { get: async () => ({ displayName: "Dyad test user" }) },
+        aiConfig: hybridAiConfig,
       } as unknown as NimiLocalAppClient,
     });
-    nimiShell?.attachSession(nimiSession, { autoStart: false });
+    // Connecting the element first would start a second, unbound session
+    // and make the renderer inert while its access check is in flight.
     await nimiSession.start();
+    registerNimiShellElements();
+    const nimiShell = document.createElement(
+      "nimi-shell",
+    ) as NimiShellCustomElement;
+    nimiShell.attachSession(nimiSession, { autoStart: false });
+    document.body.appendChild(nimiShell);
 
     if (options.testBuild) {
       process.env.FAKE_LLM_PORT = String(nodeHarness.fakeLlmPort);
@@ -1718,8 +1745,8 @@ export async function setupHybridChatHarness(
           Array.from(mcpHttpProcesses, (child) => stopChildProcess(child)),
         );
         mcpHttpProcesses.clear();
+        nimiShell.remove();
         nimiSession.dispose();
-        nimiShell?.remove();
         await nodeHarness.dispose();
       } catch (error) {
         teardownError = error;

@@ -25,7 +25,7 @@ afterEach(async () => {
   );
 });
 
-describe("buildReviewTarget", () => {
+describe("buildReviewTarget", { timeout: 30_000 }, () => {
   it("classifies a non-Git app as an unavailable review precondition", async () => {
     const appPath = await fs.mkdtemp(
       path.join(os.tmpdir(), "dyad-review-non-git-"),

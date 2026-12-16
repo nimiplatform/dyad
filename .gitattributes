@@ -27,3 +27,7 @@ LICENSE -text
 NIMI_APP.md text eol=lf
 NIMI_APP.*.md text eol=lf
 NIMI_RELEASE_NOTES.md text eol=lf
+AGENTS.md text eol=lf
+.nimi/methodology/authority-authoring.yaml text eol=lf
+.agents/skills/nimi-app-lifecycle/** text eol=lf
+.github/workflows/nimi-*.yml text eol=lf

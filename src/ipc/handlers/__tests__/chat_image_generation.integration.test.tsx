@@ -22,6 +22,7 @@ import { messages } from "@/db/schema";
 import { invalidateNimiSession, onNimiSessionReady } from "@/main/nimi-session";
 import type { UserSettings } from "@/lib/schemas";
 import {
+  hybridAiConfig,
   setupHybridChatHarness,
   type HybridChatHarness,
 } from "@/testing/hybrid_chat_harness";
@@ -97,7 +98,7 @@ describe("chat image generation (integration)", () => {
       .mockResolvedValue({ job, asset: null, voiceReference: null });
     const read = vi.fn().mockResolvedValue(artifact);
     onNimiSessionReady({
-      aiConfig: { get: async () => ({ effectiveSelections: [] }) },
+      aiConfig: hybridAiConfig,
       ai: { scenarioJobs: { submit, get }, artifacts: { read } },
     } as unknown as Parameters<typeof onNimiSessionReady>[0]);
 

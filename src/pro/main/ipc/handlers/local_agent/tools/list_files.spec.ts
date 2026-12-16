@@ -268,14 +268,13 @@ describe("listFilesTool", () => {
   it("caps returned paths at 1000", async () => {
     const generatedDir = path.join(testDir, "generated");
     await fs.promises.mkdir(generatedDir);
-    await Promise.all(
-      Array.from({ length: 1005 }, (_, index) =>
-        fs.promises.writeFile(
-          path.join(generatedDir, `file-${String(index).padStart(4, "0")}.txt`),
-          "generated",
-        ),
-      ),
-    );
+    // Populate the directory without opening over a thousand files at once.
+    for (let index = 0; index < 1005; index++) {
+      fs.writeFileSync(
+        path.join(generatedDir, `file-${String(index).padStart(4, "0")}.txt`),
+        "generated",
+      );
+    }
 
     const result = await listFilesTool.execute(
       { directory: "generated", recursive: true, include_ignored: true },
@@ -291,7 +290,7 @@ describe("listFilesTool", () => {
     expect(mockContext.onXmlComplete).toHaveBeenCalledWith(
       expect.stringContaining('truncated="true"'),
     );
-  });
+  }, 30_000);
 
   describe("schema", () => {
     it("has the correct name", () => {

@@ -384,11 +384,17 @@ export async function setupChatFlowHarness(
     // This harness exercises Dyad's app-owned tools and file changes with
     // its existing scripted model server. It does not certify Nimi access.
     if (providerId === "testing" && !options.provider?.apiBaseUrl) {
-      const scripted = createOpenAICompatible({ name: "dyad-fixture", baseURL: `${fakeLlmUrl}/v1` });
-      const name = options.model?.apiName ?? "test-model";
-      const spy = vi.spyOn(dyadModelClient, "getModelClient").mockResolvedValue({
-        modelClient: { model: scripted(name) }, runtimeModel: { name, provider: providerId },
+      const scripted = createOpenAICompatible({
+        name: "dyad-fixture",
+        baseURL: `${fakeLlmUrl}/v1`,
       });
+      const name = options.model?.apiName ?? "test-model";
+      const spy = vi
+        .spyOn(dyadModelClient, "getModelClient")
+        .mockResolvedValue({
+          modelClient: { model: scripted(name) },
+          runtimeModel: { name, provider: providerId },
+        });
       restoreFixtureModel = () => spy.mockRestore();
     }
     await db.insert(language_model_providers).values({
@@ -428,9 +434,9 @@ export async function setupChatFlowHarness(
     const appId = appRow.id;
     const chatId = chatRow.id;
 
-    const loadMessages = () =>
+    const loadMessages = (id: number) =>
       db.query.messages.findMany({
-        where: eq(messages.chatId, chatId),
+        where: eq(messages.chatId, id),
         orderBy: [asc(messages.id)],
       });
 
@@ -469,14 +475,15 @@ export async function setupChatFlowHarness(
       const events: RendererEvent[] = [];
       const event = createFakeIpcEvent(events);
       const { chatId: overrideChatId, ...rest } = streamOptions;
+      const targetChatId = overrideChatId ?? chatId;
       const result = await handler(event, {
-        chatId: overrideChatId ?? chatId,
+        chatId: targetChatId,
         prompt,
         ...rest,
       });
-      const msgs = await loadMessages();
+      const msgs = await loadMessages(targetChatId);
       return {
-        chatId: overrideChatId ?? chatId,
+        chatId: targetChatId,
         result,
         events,
         messages: msgs,
