@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  isSnapshotRevoked,
+  resolveDesktopViewKey,
   subscribeNimiSlotChange,
   useNimiDesktopSnapshot,
 } from "@/nimi/runtime";
@@ -10,7 +12,10 @@ export function useLanguageModelProviders() {
   const snapshot = useNimiDesktopSnapshot();
   const queryClient = useQueryClient();
   const scope =
-    snapshot.runtime.status === "connected" ? snapshot.runtime.scope : null;
+    !isSnapshotRevoked(snapshot) && snapshot.runtime.status === "connected"
+      ? snapshot.runtime.scope
+      : null;
+  const viewKey = resolveDesktopViewKey(snapshot, undefined, scope);
 
   useEffect(
     () =>
@@ -24,7 +29,7 @@ export function useLanguageModelProviders() {
   );
 
   const query = useQuery({
-    queryKey: ["dyad-model-availability", scope?.viewKey],
+    queryKey: ["dyad-model-availability", viewKey],
     enabled: !!scope,
     staleTime: 0,
     queryFn: async () => {

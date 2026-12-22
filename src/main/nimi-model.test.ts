@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { generateText } from "ai";
+import { generateText, streamText } from "ai";
 import {
   createNimiLocalAppAIConsumptionClient,
   type NimiLocalAppTextTurnInput,
@@ -167,4 +167,115 @@ it("rejects a missing selection before sending any content", async () => {
     "Choose an available text generation model",
   );
   expect(turns).toEqual([]);
+});
+
+it("aborts an in-flight Adapter 0.11 stream turn immediately on session invalidation", async () => {
+  let cancelled = false;
+  let releaseSecondChunk!: () => void;
+  const secondChunkGate = new Promise<void>((resolve) => {
+    releaseSecondChunk = resolve;
+  });
+  const cancelTurn = vi.fn(async () => {
+    cancelled = true;
+    releaseSecondChunk();
+  });
+
+  const unused = async (): Promise<never> => {
+    throw new Error("Unexpected operation");
+  };
+  const ai = createNimiLocalAppAIConsumptionClient({
+    text: {
+      streamTurn: async (input) => {
+        turns.push(input);
+        return {
+          events: (async function* () {
+            yield {
+              type: "delta",
+              sequence: "1",
+              traceId: "in-flight",
+              itemIndex: 0,
+              text: "partial-",
+            };
+            await secondChunkGate;
+            if (cancelled) return;
+            yield {
+              type: "delta",
+              sequence: "2",
+              traceId: "in-flight",
+              itemIndex: 0,
+              text: "never-delivered",
+            };
+            yield {
+              type: "completed",
+              sequence: "3",
+              traceId: "in-flight",
+              finishReason: "stop",
+            };
+          })(),
+          cancel: cancelTurn,
+        };
+      },
+    },
+    scenario: { execute: unused },
+    scenarioJobs: {
+      submit: unused,
+      get: unused,
+      subscribe: unused,
+      cancel: unused,
+    },
+    artifacts: { upload: unused, uploadStream: unused, read: unused },
+    voiceAssets: { list: unused, delete: unused },
+  });
+
+  capture.mockReturnValueOnce({
+    signal: lifetime.signal,
+    services: {
+      ai,
+      aiConfig: {
+        get: async () => ({
+          record: slotRecord,
+          revision: slotRecord?.revision ?? "0",
+          effectiveSelections: [
+            {
+              capabilityContract: "text.generate",
+              state: "ready",
+              resource: {
+                oneofKind: "cloud",
+                cloud: { target: { supportedFeatures } },
+              },
+            },
+          ],
+        }),
+      },
+    },
+  });
+
+  const model = await createDyadTextModel();
+  const callerAbort = new AbortController();
+  const result = streamText({
+    model,
+    prompt: "stream until invalidated",
+    abortSignal: callerAbort.signal,
+    maxRetries: 0,
+  });
+
+  const chunks: string[] = [];
+  const consume = (async () => {
+    for await (const delta of result.textStream) {
+      chunks.push(delta);
+      lifetime.abort(new Error("The Nimi session ended."));
+    }
+  })();
+
+  await consume.catch(() => undefined);
+  expect(chunks).toEqual(["partial-"]);
+  expect(cancelled).toBe(true);
+  expect(callerAbort.signal.aborted).toBe(false);
+  expect(cancelTurn).toHaveBeenCalled();
+
+  // Subsequent step on the same model rejects immediately without dispatching.
+  await expect(
+    generateText({ model, prompt: "after invalidation", maxRetries: 0 }),
+  ).rejects.toThrow("The Nimi session ended.");
+  expect(turns).toHaveLength(1);
 });

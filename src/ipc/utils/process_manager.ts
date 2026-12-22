@@ -10,7 +10,10 @@ import {
   unregisterRunningCloudSandbox,
 } from "./cloud_sandbox_provider";
 import { readSettings } from "../../main/settings";
-import { endRecordingForApp } from "../services/recording_registry";
+import {
+  endRecordingForApp,
+  isRecordingActive,
+} from "../services/recording_registry";
 import type { AppRunInvocationRef, PreviewAuthStatus } from "@/app_run/state";
 import type { AppRuntimeOutput } from "@/ipc/types/app_runtime";
 import { killProcessTreeSync } from "./kill_process_tree_sync";
@@ -564,6 +567,91 @@ export function stopAppGarbageCollection(): void {
 }
 
 /**
+ * Stops preview dev servers for inactive projects when the user switches to
+ * another project, while respecting the user's explicit
+ * `previewIdleTimeoutPolicy === "never"` setting, multi-window visibility, and
+ * active recording sessions.
+ */
+export async function stopInactiveAppsOnProjectSwitch(
+  selectedAppId: number,
+  options: {
+    isAppVisibleInOtherWindow?: (appId: number) => boolean;
+  } = {},
+): Promise<void> {
+  if (readSettings().previewIdleTimeoutPolicy === "never") {
+    return;
+  }
+
+  const appsToStop = Array.from(runningApps.keys())
+    .filter(
+      (appId) =>
+        appId !== selectedAppId &&
+        !options.isAppVisibleInOtherWindow?.(appId) &&
+        !isRecordingActive(appId),
+    )
+    .sort((a, b) => a - b);
+
+  for (const appId of appsToStop) {
+    try {
+      await appOperationCoordinator.run(
+        {
+          appId,
+          operation: "stop-switched-app-runtime",
+          resources: ["runtime"],
+        },
+        async () => {
+          if (appId === currentlySelectedAppId) {
+            return;
+          }
+          if (options.isAppVisibleInOtherWindow?.(appId)) {
+            return;
+          }
+          if (isRecordingActive(appId)) {
+            return;
+          }
+          const appInfo = runningApps.get(appId);
+          if (!appInfo) return;
+          logger.info(
+            `Stopping inactive preview app ${appId} after switching to app ${selectedAppId}`,
+          );
+          await stopAppByInfo(appId, appInfo);
+        },
+      );
+    } catch (error) {
+      logger.error(
+        `Failed to stop inactive preview app ${appId} on project switch:`,
+        error,
+      );
+    }
+  }
+}
+
+/**
+ * Best-effort async shutdown of all running preview apps during `before-quit`.
+ * Unconditionally stops every running app regardless of idle-timeout policy;
+ * `stopAllAppsSync` remains the synchronous backstop in `will-quit`.
+ */
+export async function stopAllAppsForShutdown(): Promise<void> {
+  const entries = Array.from(runningApps.entries()).sort(([a], [b]) => a - b);
+  if (entries.length === 0) return;
+
+  logger.info(`Stopping ${entries.length} running app(s) during shutdown`);
+  await Promise.allSettled(
+    entries.map(async ([appId, appInfo]) => {
+      if (runningApps.get(appId) !== appInfo) return;
+      try {
+        await stopAppByInfo(appId, appInfo);
+      } catch (error) {
+        logger.warn(
+          `Failed to asynchronously stop app ${appId} during shutdown:`,
+          error,
+        );
+      }
+    }),
+  );
+}
+
+/**
  * Synchronously sends kill signals to all running apps without awaiting completion.
  * Used during app quit when Electron's EventEmitter does not await async handlers.
  */
@@ -611,7 +699,14 @@ export function stopAllAppsSync(): void {
       logger.info(`Sent docker stop for app ${appId} (${containerName})`);
     } else if (appInfo.process?.pid) {
       const pid = appInfo.process.pid;
-      if (killProcessTreeSync(pid)) {
+      const alreadyExited =
+        typeof appInfo.process.exitCode === "number" ||
+        typeof appInfo.process.signalCode === "string";
+      if (alreadyExited) {
+        logger.info(
+          `App ${appId} (PID ${pid}) already exited before synchronous shutdown`,
+        );
+      } else if (killProcessTreeSync(pid)) {
         logger.info(`Sent SIGTERM to app ${appId} (PID ${pid})`);
       } else {
         logger.warn(

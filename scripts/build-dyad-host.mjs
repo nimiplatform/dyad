@@ -1,6 +1,6 @@
 import { build as bundle } from "esbuild";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { build } from "vite";
@@ -20,13 +20,17 @@ if (production && (!nativeTarget || (target && target !== nativeTarget))) {
 }
 // Windows x64 uses the SQLite and PTY binaries supplied by the installed packages.
 if (!production && nativeTarget !== "windows-x86_64") {
-  execFileSync("electron-rebuild", ["--only", "better-sqlite3,node-pty"], { stdio: "inherit" });
+  execFileSync("electron-rebuild", ["--only", "better-sqlite3,node-pty"], {
+    stdio: "inherit",
+  });
 }
+await rm("dist-electron", { recursive: true, force: true });
 await mkdir("dist-electron", { recursive: true });
 await bundle({
   entryPoints: ["src/main/nimi-entry.mts"],
   outfile: "dist-electron/main.js",
   bundle: true,
+  minify: production,
   platform: "node",
   format: "esm",
   target: "node24",
@@ -48,9 +52,16 @@ await writeFile("dist-electron/package.json", '{"type":"module"}\n');
 // App Tools macOS reference. The installed Kit owns the native package.
 if (production && nativeTarget === "macos-aarch64") {
   const requireFromApp = createRequire(import.meta.url);
-  const requireFromKit = createRequire(requireFromApp.resolve("@nimiplatform/kit/shell/electron/main"));
-  const entry = requireFromKit.resolve("@nimiplatform/kit-protected-local-darwin-arm64");
-  await cp(path.dirname(entry), "dist-electron/nimi-native/protected-local", { recursive: true, dereference: true });
+  const requireFromKit = createRequire(
+    requireFromApp.resolve("@nimiplatform/kit/shell/electron/main"),
+  );
+  const entry = requireFromKit.resolve(
+    "@nimiplatform/kit-protected-local-darwin-arm64",
+  );
+  await cp(path.dirname(entry), "dist-electron/nimi-native/protected-local", {
+    recursive: true,
+    dereference: true,
+  });
 }
 
 // Electron Forge builds these same modules when packaging the installed App.

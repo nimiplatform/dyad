@@ -6,7 +6,7 @@ import { NimiAppChrome } from "@nimiplatform/kit/ui/app-chrome";
 import { useTranslation } from "react-i18next";
 import i18n from "@/i18n";
 import metadata from "../../package.json";
-import { initNimiDesktopShell, useNimiDesktopSnapshot } from "./runtime";
+import { initNimiDesktopShell, useNimiDesktopLifecycle } from "./runtime";
 
 initNimiDesktopShell();
 
@@ -14,9 +14,8 @@ const Workspace = lazy(() => import("../renderer"));
 const root = createRoot(document.getElementById("root")!);
 
 function DesktopShellHost() {
-  const snapshot = useNimiDesktopSnapshot();
+  const lifecycle = useNimiDesktopLifecycle();
   const { i18n: locale } = useTranslation("common", { i18n });
-  const connected = snapshot.runtime.status === "connected";
   return (
     <NimiThemeProvider>
       <TooltipProvider>
@@ -26,9 +25,9 @@ function DesktopShellHost() {
             locale={locale.language.startsWith("zh") ? "zh" : "en"}
           />
           <div className="relative min-h-0 flex-1">
-            {connected ? (
+            {lifecycle.connected ? (
               <Suspense>
-                <Workspace />
+                <Workspace key={lifecycle.viewKey ?? "connected"} />
               </Suspense>
             ) : null}
           </div>

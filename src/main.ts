@@ -96,9 +96,15 @@ import {
 } from "./main/last_session_store";
 import { classifyOom } from "./utils/oom_classifier";
 import {
+  stopAllAppsForShutdown,
   stopAllAppsSync,
   stopAppGarbageCollection,
 } from "./ipc/utils/process_manager";
+import { appRunActorService } from "./ipc/services/app_run_actor_service";
+import { appRuntimeService } from "./ipc/services/app_runtime_service";
+import { getPtySessionManager } from "./ipc/utils/pty_session_manager";
+import { mcpManager } from "./ipc/utils/mcp_manager";
+import { createNimiSessionInvalidationHandler } from "./main/nimi-invalidation";
 import { cleanupOldAiMessagesJson } from "./pro/main/ipc/handlers/local_agent/ai_messages_cleanup";
 import { cleanupStaleBuildSnapshots } from "./pro/main/ipc/handlers/local_agent/tools/run_build";
 import {
@@ -725,14 +731,26 @@ export function configureDyadHost(
   developmentRenderer = renderer;
   startNimiBridge = start;
 }
-export function onNimiSessionInvalidated() {
-  invalidateNimiSession();
-  resetHelpSessions();
-  void cancelAllActiveStreams();
-  for (const window of productWindows.values()) {
-    if (!window.isDestroyed()) window.webContents.reload();
-  }
-}
+export const onNimiSessionInvalidated = createNimiSessionInvalidationHandler({
+  invalidateNimiSession,
+  resetHelpSessions,
+  cancelAllActiveStreams: () => cancelAllActiveStreams(),
+  stopClaudeProcesses,
+  stopAllAppTestsSync,
+  cleanupAppRuntime: () => appRuntimeService.cleanupAll(),
+  stopAllAppsSync,
+  killAllTerminals: () => getPtySessionManager().killAll(),
+  disposeAllAppRunActors: () => appRunActorService.disposeAllApps(),
+  disposeAllMcpClients: () => mcpManager.disposeAll(),
+  getProductWindows: () => productWindows.values(),
+  isAppQuitting: () => isAppQuitting,
+  onCleanupError: (label, error) => {
+    logger.warn(
+      `Failed to clean up ${label} on Nimi session invalidation:`,
+      error,
+    );
+  },
+});
 
 let mainWindow: BrowserWindow | null = null;
 const productWindows = new Map<WindowSessionId, BrowserWindow>();
@@ -1752,6 +1770,10 @@ const handleMcpBeforeQuit = createMcpBeforeQuitHandler({
   },
   cleanup: async () => {
     await Promise.all([
+      observeLifecycleCleanup("chat-streams", () =>
+        cancelAllActiveStreams().then(() => undefined),
+      ),
+      observeLifecycleCleanup("running-apps", () => stopAllAppsForShutdown()),
       observeLifecycleCleanup("mcp-clients", () =>
         disposeMcpClientsForShutdown(),
       ),
@@ -1793,6 +1815,7 @@ app.on("will-quit", () => {
   // We cannot use async/await here because Electron won't wait for it.
   stopAllAppTestsSync();
   stopAllAppsSync();
+  getPtySessionManager().killAll();
 
   // Stop performance monitoring and capture final metrics
   stopPerformanceMonitoring();

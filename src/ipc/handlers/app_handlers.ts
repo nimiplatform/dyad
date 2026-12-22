@@ -49,6 +49,7 @@ import { getFilesRecursively } from "../utils/file_utils";
 import {
   runningApps,
   stopAppByInfo,
+  stopInactiveAppsOnProjectSwitch,
   setCurrentlySelectedAppId,
   startAppGarbageCollection,
 } from "../utils/process_manager";
@@ -77,6 +78,7 @@ import { getPtySessionManager } from "../utils/pty_session_manager";
 import { sameInvocationRef } from "@/state_machines/invocation_ref";
 import { userInputRegistry } from "@/user_input/main";
 import { clearLegacyWindowSessionPersistence } from "@/window_infrastructure/main/window_session";
+import { windowRegistry } from "@/window_infrastructure/main/window_registry";
 import { appRelaunchRequest } from "@/main/app_relaunch_request";
 import { deleteTempTestUser } from "../utils/supabase_test_user";
 import {
@@ -2467,17 +2469,30 @@ export function registerAppHandlers() {
     );
   });
 
-  // Handler for selecting an app for preview (updates lastViewedAt to prevent GC)
-  createTypedHandler(appContracts.selectAppForPreview, async (_, params) => {
-    const { appId } = params;
-    if (appId !== null) {
-      logger.debug(`App ${appId} selected for preview`);
-      setCurrentlySelectedAppId(appId);
-    } else {
-      logger.debug("No app selected for preview");
-      setCurrentlySelectedAppId(null);
-    }
-  });
+  // Handler for selecting an app for preview (updates lastViewedAt and stops
+  // inactive preview dev servers when switching projects in a single window).
+  createTypedHandler(
+    appContracts.selectAppForPreview,
+    async (event, params) => {
+      const { appId } = params;
+      if (appId !== null) {
+        logger.debug(`App ${appId} selected for preview`);
+        setCurrentlySelectedAppId(appId);
+        const senderSessionId = windowRegistry.sessionForWebContents(
+          event.sender.id,
+        );
+        await stopInactiveAppsOnProjectSwitch(appId, {
+          isAppVisibleInOtherWindow: (otherAppId) =>
+            windowRegistry
+              .findWindowsShowing({ kind: "app", id: otherAppId })
+              .some((sessionId) => sessionId !== senderSessionId),
+        });
+      } else {
+        logger.debug("No app selected for preview");
+        setCurrentlySelectedAppId(null);
+      }
+    },
+  );
 
   // Screenshot handlers
   createTypedHandler(appContracts.getCurrentCommitHash, async (_, params) => {
