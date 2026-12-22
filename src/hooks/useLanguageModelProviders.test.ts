@@ -13,8 +13,11 @@ vi.mock("@/nimi/runtime", async (importOriginal) => ({
   useNimiDesktopSnapshot: useSnapshot,
 }));
 afterEach(() => vi.clearAllMocks());
-function mount(runtime: object) {
-  useSnapshot.mockReturnValue({ runtime });
+function mount(runtime: { status: string; scope?: { viewKey: string; signal: AbortSignal; client: unknown } }, revoked = false) {
+  const scope = runtime.scope;
+  useSnapshot.mockReturnValue({
+    runtime, revoked, view: scope && !revoked ? { viewKey: scope.viewKey, scope } : null,
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -84,5 +87,13 @@ it("rechecks chat only after changes to its own slot and unsubscribes on unmount
 it("does not read model settings from a disconnected session", () => {
   const { result } = mount({ status: "disconnected" });
   expect(result.current.isAnyProviderSetup()).toBe(false);
+  expect(get).not.toHaveBeenCalled();
+});
+
+it("does not read the model from an already revoked connection", () => {
+  mount({
+    status: "connected",
+    scope: { viewKey: "old", signal: new AbortController().signal, client: { aiConfig: { get } } },
+  }, true);
   expect(get).not.toHaveBeenCalled();
 });

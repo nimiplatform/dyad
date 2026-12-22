@@ -1,3 +1,7 @@
+# Dyad 1.25.5 for Nimi
+
+- The project editor checks the active Nimi session on startup and stops using the previous account’s connection when access ends.
+
 # Dyad 1.25.4 for Nimi
 
 - Select chat, code search, image and dictation models in Nimi Center. The editor keeps your prompt when switching models.

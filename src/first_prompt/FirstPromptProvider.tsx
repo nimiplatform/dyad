@@ -47,7 +47,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  isSnapshotRevoked,
   openChatModelSettings,
   useNimiDesktopSnapshot,
 } from "@/nimi/runtime";
@@ -318,7 +317,7 @@ export function FirstPromptProvider({
                 : "Your prompt is saved. Choose a model to start building."}
             </DialogDescription>
           </DialogHeader>
-          {!isSnapshotRevoked(nimi) && nimi.runtime.status === "connected" && (
+          {!nimi.revoked && nimi.view?.scope && (
             <div className="flex justify-end p-5 pt-3">
               <button
                 type="button"

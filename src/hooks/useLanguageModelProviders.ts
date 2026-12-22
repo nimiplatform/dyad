@@ -1,8 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  isSnapshotRevoked,
-  resolveDesktopViewKey,
   subscribeNimiSlotChange,
   useNimiDesktopSnapshot,
 } from "@/nimi/runtime";
@@ -11,11 +9,9 @@ import type { LanguageModelProvider } from "@/ipc/types";
 export function useLanguageModelProviders() {
   const snapshot = useNimiDesktopSnapshot();
   const queryClient = useQueryClient();
-  const scope =
-    !isSnapshotRevoked(snapshot) && snapshot.runtime.status === "connected"
-      ? snapshot.runtime.scope
-      : null;
-  const viewKey = resolveDesktopViewKey(snapshot, undefined, scope);
+  const view = snapshot.revoked ? null : snapshot.view;
+  const scope = view?.scope ?? null;
+  const viewKey = view?.viewKey ?? null;
 
   useEffect(
     () =>
