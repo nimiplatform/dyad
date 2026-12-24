@@ -22,6 +22,6 @@ The selected model can receive your prompt, selected project context, and attach
 
 ## Help and license
 
-[Dyad documentation](https://www.dyad.sh/docs) · [Report a problem with the Nimi edition](https://github.com/nimiplatform/dyad/issues)
+[Dyad documentation](https://www.dyad.sh/docs) · [Report a problem with the Nimi edition](https://github.com/nimiplatform/nimi/issues)
 
 Dyad is by Will Chen, Dyad Tech, Inc., and the Dyad contributors. The base code carries the Apache-2.0 license. The code under `src/pro` carries separate FSL-1.1-ALv2 terms.
