@@ -95,7 +95,7 @@ metadata:
   author: Will Chen, Dyad Tech, Inc. and Dyad contributors
   icon: assets/nimi-icon.png
   homepage_url: https://github.com/nimiplatform/dyad
-  support_url: https://github.com/nimiplatform/dyad/issues
+  support_url: https://github.com/nimiplatform/nimi/issues
   storefront:
     schema_version: 2
     default_locale: en

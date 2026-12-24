@@ -22,6 +22,6 @@
 
 ## 帮助与许可
 
-[Dyad 使用文档](https://www.dyad.sh/docs) · [反馈 Nimi 版问题](https://github.com/nimiplatform/dyad/issues)
+[Dyad 使用文档](https://www.dyad.sh/docs) · [反馈 Nimi 版问题](https://github.com/nimiplatform/nimi/issues)
 
 上游作者为 Will Chen、Dyad Tech, Inc. 和 Dyad 贡献者。基础代码采用 Apache-2.0，`src/pro` 下的代码使用单独的 FSL-1.1-ALv2 条款。
