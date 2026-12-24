@@ -3,7 +3,7 @@
   "version": "1.25.5",
   "description": "Free, local, open-source AI app builder",
   "keywords": [],
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0 AND FSL-1.1-ALv2",
   "author": "Will Chen <willchen90@gmail.com>",
   "repository": {
     "type": "git",
