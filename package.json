@@ -193,7 +193,7 @@
     "@electron-forge/publisher-github": "^7.11.2",
     "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "3.7.2",
-    "@nimiplatform/app-tools": "^0.18.1",
+    "@nimiplatform/app-tools": "^0.18.4",
     "@nimiplatform/nimi-coding": "^0.7.1",
     "@playwright/test": "^1.58.2",
     "@storybook/addon-essentials": "^8.6.14",
