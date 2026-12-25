@@ -1,3 +1,7 @@
+# Dyad 1.25.7 for Nimi
+
+- Build the macOS Keychain reader addon before tests and packaging, keep the GitHub DNS failure test deterministic behind proxy environments, and give hybrid integration tests a 30s timeout on Apple Silicon runners.
+
 # Dyad 1.25.6 for Nimi
 
 - Publish dual-platform desktop packages via `@nimiplatform/app-tools@0.18.4` and the updated Apple Silicon build workflow.

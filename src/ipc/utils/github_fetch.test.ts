@@ -134,6 +134,14 @@ it("aborts while consuming a body", async () => {
 });
 
 it("includes the DNS failure code and preserves the original fetch error", async () => {
+  const original = new TypeError("fetch failed", {
+    cause: Object.assign(new Error("getaddrinfo ENOTFOUND invalid.invalid"), {
+      code: "ENOTFOUND",
+      syscall: "getaddrinfo",
+      hostname: "invalid.invalid",
+    }),
+  });
+  vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(original);
   const error = await fetchGitHub("http://invalid.invalid").catch(
     (error: unknown) => error,
   );
@@ -145,6 +153,7 @@ it("includes the DNS failure code and preserves the original fetch error", async
       cause: { code: "ENOTFOUND" },
     },
   });
+  expect((error as Error).cause).toBe(original);
 });
 
 it.each([

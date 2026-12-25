@@ -1,4 +1,6 @@
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
+import path from "node:path";
 
 if (process.platform !== "darwin") {
   console.log(
@@ -7,6 +9,13 @@ if (process.platform !== "darwin") {
   process.exit(0);
 }
 
-execFileSync("npm", ["rebuild", "dyad-keychain-reader"], {
+const require = createRequire(import.meta.url);
+const nodeGyp = require.resolve("@electron/node-gyp/bin/node-gyp.js");
+const addonDir = path.dirname(
+  require.resolve("dyad-keychain-reader/package.json"),
+);
+
+execFileSync(process.execPath, [nodeGyp, "rebuild"], {
+  cwd: addonDir,
   stdio: "inherit",
 });

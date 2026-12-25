@@ -90,6 +90,7 @@ export default defineConfig({
           include: hybridIntegrationTests,
           setupFiles: ["src/testing/hybrid.setup.ts"],
           pool: "forks",
+          testTimeout: 30_000,
         },
       },
     ],

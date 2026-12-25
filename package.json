@@ -1,6 +1,6 @@
 {
   "name": "dyad",
-  "version": "1.25.6",
+  "version": "1.25.7",
   "description": "Free, local, open-source AI app builder",
   "keywords": [],
   "license": "Apache-2.0 AND FSL-1.1-ALv2",
@@ -59,7 +59,7 @@
     "benchmark:code-explorer:smoke": "node benchmarks/code-explorer/suite.mjs --mode smoke",
     "benchmark:code-explorer:full": "node benchmarks/code-explorer/suite.mjs --mode full",
     "hydrate-electron": "node scripts/hydrate-electron.mjs",
-    "pretest": "npm run hydrate-electron",
+    "pretest": "npm run hydrate-electron && node scripts/rebuild-keychain-reader.mjs",
     "pretest:watch": "npm run hydrate-electron",
     "pretest:ui": "npm run hydrate-electron",
     "preeval": "npm run hydrate-electron",
@@ -72,7 +72,7 @@
     "dev:electron": "nimi-app dev --shell electron",
     "sync": "nimi-app sync",
     "pack": "nimi-app pack",
-    "build:electron:macos": "node scripts/build-dyad-host.mjs --production --target=macos-aarch64 && electron-forge package --platform=darwin --arch=arm64",
+    "build:electron:macos": "node scripts/rebuild-keychain-reader.mjs && node scripts/build-dyad-host.mjs --production --target=macos-aarch64 && electron-forge package --platform=darwin --arch=arm64",
     "build:electron:windows": "node scripts/build-dyad-host.mjs --production --target=windows-x86_64 && electron-forge package --platform=win32 --arch=x64"
   },
   "dependencies": {
