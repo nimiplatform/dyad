@@ -1,3 +1,7 @@
+# Dyad 1.25.6 for Nimi
+
+- Publish dual-platform desktop packages via `@nimiplatform/app-tools@0.18.4` and the updated Apple Silicon build workflow.
+
 # Dyad 1.25.5 for Nimi
 
 - The project editor checks the active Nimi session on startup and stops using the previous account’s connection when access ends.
